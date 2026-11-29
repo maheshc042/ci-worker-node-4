@@ -32,7 +32,7 @@ STOPWORDS = frozenset(
 
 _EXPERIENCE_INTENT = re.compile(
     r"(how\s+(?:many|much)\s+(?:years?|yrs?|months?))"
-    r"|(?:total|overall|relevant|work|professional|hands[\s-]?on)\s+(?:experience|exp)\b"
+    r"|(?:total|over\s*all|relevant|work|professional|hands[\s-]?on)\s+(?:experience|exp)\b"
     r"|(?:years?|yrs?)\s+of\s+(?:experience|exp)"
     r"|(?:experience|exp)\s+(?:do\s+you\s+have|in|with|on|using|of|\w+ing\b)"
     r"|(?:years?|yrs?)\s+(?:in|with|of|on)\s+\w+"
@@ -46,7 +46,7 @@ _EXPERIENCE_INTENT = re.compile(
 )
 
 _TOTAL_EXPERIENCE_INTENT = re.compile(
-    r"\b(?:total|overall|cumulative|aggregate)\s+(?:work\s+|professional\s+)?"
+    r"\b(?:total|over\s*all|cumulative|aggregate)\s+(?:work\s+|professional\s+)?"
     r"(?:experience|exp)\b|"
     r"how\s+many\s+years\s+(?:of\s+)?experience\s+do\s+you\s+have(?:\s+in\s+total)?\s*[?.!*]*$",
     re.IGNORECASE,
@@ -148,7 +148,7 @@ _EMPLOYMENT_STATUS_INTENT = re.compile(
 # Bucket options that truthfully describe "not employed / open to join now"
 # (LWD passed per config LWD facts).
 _EMPLOYMENT_AVAILABLE_RE = re.compile(
-    r"\bnot\s+working\b|\bunemployed\b|\bnot\s+employed\b|\bopen\s+to\s+work\b|\bbetween\s+jobs\b",
+    r"\bnot\s+(?:currently\s+)?working\b|\bunemployed\b|\bnot\s+employed\b|\bopen\s+to\s+work\b|\bbetween\s+jobs\b",
     re.IGNORECASE,
 )
 # Buckets that misstate the candidate (on notice — notice served entirely;
@@ -156,7 +156,7 @@ _EMPLOYMENT_AVAILABLE_RE = re.compile(
 # band entirely (career break, fresher, student, employed).
 _EMPLOYMENT_UNSUITABLE_RE = re.compile(
     r"\bnotice\b|\bresign\w*\b|\bcareer\s*break\b|\bfresher\b|\bstudent\b|"
-    r"\bcurrently\s+working\b|\bworking\s+professional\b|\bfull[\s-]*time\s+job\b",
+    r"(?<!not\s)\bcurrently\s+working\b|\bworking\s+professional\b|\bfull[\s-]*time\s+job\b",
     re.IGNORECASE,
 )
 
@@ -1016,6 +1016,10 @@ class AnswerEngine:
         the duration entry. No serving entry configured → review, never derive.
         """
         if not re.search(r"\bserving\b|\bunder\s+notice\b", text):
+            return None
+        # Duration/remaining-days prompts ("specify your official notice period
+        # and remaining days, if serving") need days/duration, not boolean No.
+        if re.search(r"\b(?:specify|remaining\s+days|official\s+notice\s+period)\b", text) and not question.options:
             return None
         # Date-box protection (run 644): a "when ..." phrased serving text
         # is a date request ("When will your notice period end?"), not a
@@ -1971,6 +1975,18 @@ class AnswerEngine:
                         return ResolvedAnswer(option, pattern, "option-match")
             if exact_single:
                 return ResolvedAnswer(exact_single, pattern, "option-match")
+
+            # Notice-period choices that omit 0/Immediate (e.g. ["15", "30", "60", "90"]):
+            # 0 days notice satisfies the smallest upper tier cleanly.
+            if value == 0 and "notice" in pattern.lower() and question.kind in {"radio", "select", "dropdown"}:
+                positive_tiers = []
+                for option in options:
+                    bounds = self._range_bounds(option)
+                    if len(bounds) == 1 and bounds[0] > 0:
+                        positive_tiers.append((bounds[0], option))
+                if positive_tiers:
+                    positive_tiers.sort(key=lambda pair: pair[0])
+                    return ResolvedAnswer(positive_tiers[0][1], pattern, "option-match")
 
             has_yes = any(self._polarity(_normalise(opt)) is True for opt in options)
             has_no = any(self._polarity(_normalise(opt)) is False for opt in options)

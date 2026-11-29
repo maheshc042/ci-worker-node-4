@@ -794,9 +794,17 @@ class LinkedInPlatform(BaseJobPlatform):
                     break
 
             items: list[dict] = []
+            # Split embedded LinkedIn "Invalid input X/Y X of Y characters" barriers before
+            # question-mark splitting so two adjacent inputs never glue into one review row.
+            cleaned_form = re.sub(
+                r"\s*\*?\s*Invalid\s+input\s+\d+\s*/\s*\d+\s+\d+\s+of\s+\d+\s+(?:characters|words)\b",
+                "\n",
+                form_text or "",
+                flags=re.IGNORECASE,
+            )
             chunks = [
                 c.strip()
-                for c in re.split(r"(?<=\?)\s*", form_text or "")
+                for c in re.split(r"(?<=\?)\s*|\n+", cleaned_form)
                 if c and c.strip()
             ]
             for index, chunk in enumerate(chunks):
@@ -851,6 +859,25 @@ class LinkedInPlatform(BaseJobPlatform):
             return []
         except Exception:
             return []
+
+    def _filter_unanswered_blocked(self, items: list[dict], job_id: str) -> list[dict]:
+        """Drop modal questions that the AnswerEngine already resolves so a single
+        unanswered field does not spam review alerts with sibling questions."""
+        if not items or len(items) <= 1:
+            return items
+        unresolved = [
+            item
+            for item in items
+            if self._resolve_screening(
+                ScreeningQuestion(
+                    text=item.get("text", ""),
+                    kind=item.get("kind", "text"),
+                    options=item.get("options", []) or [],
+                ),
+                job_id=job_id,
+            ) is None
+        ]
+        return unresolved or items
 
     _CURRENT_CARD = "[role='button'][componentkey^='job-card-component-ref-']"
     _SEARCH_CARDS = (
@@ -1783,6 +1810,7 @@ class LinkedInPlatform(BaseJobPlatform):
             if await submit_loc.is_visible():
                 if not await self._submission_ready(modal, submit_loc):
                     blocked = await self._extract_blocked_questions(modal, await safe_text(modal))
+                    blocked = self._filter_unanswered_blocked(blocked, job.job_id)
                     shot = await self.artifacts.capture_failure(
                         self.page, "linkedin-final-review-blocked", profile_name, job.job_id
                     ) if self.artifacts else None
@@ -1882,6 +1910,7 @@ class LinkedInPlatform(BaseJobPlatform):
                             fields=empty_fields,
                         )
                     blocked_qs = await self._extract_blocked_questions(modal, form_text)
+                    blocked_qs = self._filter_unanswered_blocked(blocked_qs, job.job_id)
                     if not blocked_qs:
                         await self._dismiss_modal()
                         _record_timing()

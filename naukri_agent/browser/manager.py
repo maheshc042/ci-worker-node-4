@@ -21,6 +21,7 @@ Design decisions:
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from playwright.async_api import (
@@ -258,20 +259,31 @@ class BrowserManager:
             # A restored session is trusted until something proves otherwise.
             self._session_trusted = self._restored_session
 
-        self._context = await self._browser.new_context(
-            viewport={
+        context_kwargs: dict[str, Any] = {
+            "viewport": {
                 "width": self.config.viewport_width,
                 "height": self.config.viewport_height,
             },
-            user_agent=self.config.user_agent or DEFAULT_UA,
-            extra_http_headers=EXTRA_HTTP_HEADERS,
-            locale=self.config.locale,
-            timezone_id=self.config.timezone,
-            storage_state=storage_state,  # type: ignore[arg-type]
-            java_script_enabled=True,
-            ignore_https_errors=False,
-            permissions=[],
-        )
+            "locale": self.config.locale,
+            "timezone_id": self.config.timezone,
+            "storage_state": storage_state,  # type: ignore[arg-type]
+            "java_script_enabled": True,
+            "ignore_https_errors": False,
+            "permissions": [],
+        }
+        if self.config.user_agent:
+            context_kwargs["user_agent"] = self.config.user_agent
+            context_kwargs["extra_http_headers"] = EXTRA_HTTP_HEADERS
+        elif sys.platform.startswith("win"):
+            context_kwargs["user_agent"] = DEFAULT_UA
+            context_kwargs["extra_http_headers"] = EXTRA_HTTP_HEADERS
+        else:
+            # Keep native Linux Chromium UA and Sec-Ch-Ua platform headers on Linux CI
+            # so network headers align with navigator.platform instead of spoofing Windows/Chrome-131.
+            context_kwargs["extra_http_headers"] = {
+                "Accept-Language": EXTRA_HTTP_HEADERS["Accept-Language"],
+            }
+        self._context = await self._browser.new_context(**context_kwargs)
         self._context.set_default_timeout(self.config.default_timeout_ms)
         self._context.set_default_navigation_timeout(self.config.navigation_timeout_ms)
         self._context._headed = not self.config.headless

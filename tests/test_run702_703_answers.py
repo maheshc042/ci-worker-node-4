@@ -468,3 +468,235 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
         self.assertIsNone(
             fs_engine.resolve(ScreeningQuestion("•\tStrong proficiency in Underwater Basketweaving", "radio", ["Yes", "No"]))
         )
+
+    def test_linux_browser_context_avoids_windows_ua_mismatch(self):
+        import asyncio
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from naukri_agent.browser.manager import BrowserManager
+        from naukri_agent.config import BrowserConfig
+
+        bm = BrowserManager(BrowserConfig(headless=True))
+        fake_browser = MagicMock(new_context=AsyncMock(return_value=MagicMock(add_init_script=AsyncMock())))
+        fake_chromium = MagicMock(launch=AsyncMock(return_value=fake_browser))
+        fake_pw = MagicMock(chromium=fake_chromium)
+        fake_cm = MagicMock(start=AsyncMock(return_value=fake_pw))
+
+        with patch("naukri_agent.browser.manager.async_playwright", return_value=fake_cm), \
+             patch("naukri_agent.browser.manager.sys.platform", "linux"):
+            asyncio.run(bm.start())
+
+        ctx_kwargs = fake_browser.new_context.await_args.kwargs
+        self.assertNotIn("user_agent", ctx_kwargs)
+        self.assertEqual(list(ctx_kwargs["extra_http_headers"].keys()), ["Accept-Language"])
+
+    def test_run860_review_questions_and_linkedin_blocked_filter(self):
+        import asyncio
+        from unittest.mock import MagicMock
+        from naukri_agent.platforms.linkedin import LinkedInPlatform
+
+        config = AgentConfig.load()
+        fs_profile = config.active_profiles(account="secondary")[0]
+        ai_profile = config.active_profiles(account="primary")[0]
+
+        def _engine(profile):
+            return AnswerEngine(
+                [],
+                profile_answers={**config.answers, **profile.answers},
+                experience=config.experience_for(profile),
+            )
+
+        fs_engine = _engine(fs_profile)
+        ai_engine = _engine(ai_profile)
+
+        # #1002-#1005, #1007-#1008, #1010, #1012 parts, #1013, #1017, #1019
+        self.assertIn("React.js", fs_engine.resolve(ScreeningQuestion("How good you are with Front end technology", "text")).value)
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion(
+                "What is your current employment status?",
+                "radio",
+                [
+                    "Currently Employed",
+                    "Serving Notice Period",
+                    "No Working Experience ( Freshers)",
+                    "Not currently working (available to join immediately)",
+                    "Skip this question",
+                ],
+            )).value,
+            "Not currently working (available to join immediately)",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion(
+                "Do you know to read, write & speak in Arabic ?",
+                "radio",
+                ["Yes I can speak in Arabic", "No I cannot speak in Arabic"],
+            )).value,
+            "No I cannot speak in Arabic",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion("Are you an ex-cyientist?", "radio", ["Yes", "No"])).value,
+            "No",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion(
+                "Have you written code that calls AWS, Azure or GCP SDKs to read or change resources such as security groups, IAM or VPCs? (Deploying to the cloud or writing Terraform only does not count.)",
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "No",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion(
+                "Have you built and owned a feature of a product used by many customers, and stayed responsible for it after release?",
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "Yes",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion("How many years of work experience do you have with DevSecOps?", "text")).value,
+            "0",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion("If not, please specify your official notice period and remaining days, if serving.", "text")).value,
+            "0",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion("What is your current/last CTC ?", "text")).value,
+            "3.9",
+        )
+        self.assertEqual(fs_engine.resolve(ScreeningQuestion("Over all experience ?", "text")).value, "3")
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion(
+                "Have you built reusable React components and worked on frontend performance optimization?",
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "Yes",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion(
+                "Have you personally developed/integrated REST APIs in production applications?",
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "Yes",
+        )
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion(
+                "Are you fluent in speaking Kannada ?",
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "Yes",
+        )
+
+        # LinkedIn blocked question extractor splits around embedded Invalid input and drops resolved siblings
+        modal = MagicMock()
+        modal.locator.return_value.all = AsyncMock(return_value=[])
+        form_text = (
+            "If not, please specify your official notice period and remaining days, if serving.* "
+            "Invalid input 0/20 0 of 20 characters What is your current/last CTC ? "
+            "How many years of work experience do you have with Amazon Web Services (AWS)?"
+        )
+        extracted = asyncio.run(LinkedInPlatform._extract_blocked_questions(modal, form_text))
+        self.assertEqual([q["text"] for q in extracted], [
+            "If not, please specify your official notice period and remaining days, if serving.",
+            "What is your current/last CTC ?",
+            "How many years of work experience do you have with Amazon Web Services (AWS)?",
+        ])
+
+        lp = object.__new__(LinkedInPlatform)
+        lp._resolve_screening = lambda q, job_id="": fs_engine.resolve(q)
+        items = [
+            {"text": "How many years of work experience do you have with React.js?", "kind": "text", "options": []},
+            {"text": "Are you fluent in speaking UnknownLangX?", "kind": "radio", "options": ["Yes", "No"]},
+        ]
+        filtered = lp._filter_unanswered_blocked(items, "linkedin-1")
+        self.assertEqual([q["text"] for q in filtered], ["Are you fluent in speaking UnknownLangX?"])
+
+    def test_run863_review_questions_and_lahore_abroad_guard(self):
+        from naukri_agent.linkedin.analyzer import is_abroad_onsite
+
+        config = AgentConfig.load()
+        ai_profile = config.active_profiles(account="primary")[0]
+        ai_engine = AnswerEngine(
+            [],
+            profile_answers={**config.answers, **ai_profile.answers},
+            experience=config.experience_for(ai_profile),
+        )
+
+        # #1020, #1021, #1025, #1026, #1029, #1030, #1031, #1032
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "Do you have hands-on experience with PostgreSQL, REST APIs, data pipelines, and cloud deployment (AWS / Azure / GCP)?",
+                "checkbox",
+                ["Python + PostgreSQL + REST APIs", "Data Pipelines", "AWS / Azure / GCP", "Docker / Kubernetes", "None of the above"],
+            )).value,
+            "Python + PostgreSQL + REST APIs",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "Notice Period (In Days)", "radio", ["15", "30", "60", "90", "120"]
+            )).value,
+            "15",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "Have you ever been convicted for any criminal offence ? (If yes please provide specify)", "text"
+            )).value,
+            "No",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "Have you integrated AI applications with CRM, ERP, HRMS or other third-party enterprise systems?",
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "Yes",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion("How soon you can start the engagement ?", "text")).value,
+            "Immediately",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "Rate your written and spoken English communication ability from 1 to 5, where 5 means you can confidently understand requirements and explain your solution to senior stakeholders.",
+                "text",
+            )).value,
+            "5",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "What is your approximate experience split between backend and frontend development in your current/most recent role?",
+                "radio",
+                ["80% Backend – 20% Frontend", "60% Backend – 40% Frontend", "50% Backend – 50% Frontend", "More frontend than backend"],
+            )).value,
+            "80% Backend – 20% Frontend",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "Have you previously worked in a startup or product-based company?",
+                "radio",
+                ["Yes, currently working in a product-based company/startup", "No, primarily service-based company experience"],
+            )).value,
+            "Yes, currently working in a product-based company/startup",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "Are you available for a fractional/part-time engagement and comfortable independently building and integrating AI features into an existing SaaS product?",
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "Yes",
+        )
+        self.assertEqual(
+            ai_engine.resolve(ScreeningQuestion(
+                "What is your expected hourly consulting rate for a fractional engagement (in INR)?",
+                "text",
+            )).value,
+            "1500",
+        )
+
+        # Foreign on-site guard (Run #863 transdata Lahore post)
+        self.assertTrue(is_abroad_onsite("Hiring Alert On-site Lahore Junior Software Engineer"))
+        self.assertFalse(is_abroad_onsite("Hiring Alert On-site Bengaluru Full Stack Engineer"))

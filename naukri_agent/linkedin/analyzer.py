@@ -112,13 +112,14 @@ ABROAD_ONSITE_REJECT_REGEX = re.compile(
     r"(?-i:\bU\.?S\.?(?:A\.?)?)(?!\w)\s*(?:[-:(]\s*)?remote\b|"
     r"\bremote\s*[-:(]\s*(?-i:\bU\.?S\.?(?:A\.?)?)(?!\w)|"
     r"\b(?:united\s+states|usa)\s*[-:(]\s*remote\b|"
-    r"\b(?:toronto|vancouver|montreal|ottawa|london|berlin|sydney|singapore|dubai)\b[^\n]{0,60}\b(?:hybrid|on[ -]?site|required\s+\d\s+days)\b|"
+    r"\b(?:toronto|vancouver|montreal|ottawa|london|berlin|sydney|singapore|dubai|pakistan|lahore|karachi|islamabad|riyadh|doha)\b[^\n]{0,60}\b(?:hybrid|on[ -]?site|required\s+\d\s+days)\b|"
+    r"\b(?:hybrid|on[\s-]?site)\b[^\n]{0,30}\b(?:lahore|karachi|islamabad|pakistan|riyadh|doha)\b|"
     r"\b(?:us\s+citizen|us\s+citizens|green\s+card|h1-?b|security\s+clearance|"
     r"public\s+trust\s+clearance|sc\s+clearance|us\s+person)\b|"
     r"\$\s*\d|\b\d+k\s*(?:\/|per|a|\s)\s*(?:yr|year|annum|month)|"
     r"\bon[\s-]?site\s+(?:in|at)\s+(?:the\s+)?"
     r"(?:usa?|united\s+states|uk|united\s+kingdom|london|canada|toronto|"
-    r"australia|sydney|europe|germany|berlin|france|singapore|dubai|uae)\b|"
+    r"australia|sydney|europe|germany|berlin|france|singapore|dubai|uae|pakistan|lahore|karachi|islamabad|saudi|qatar)\b|"
     # US staffing markers: never appear in legitimate India hiring posts.
     r"\b(?:c2c|w2|h-?1b?|ead|opt|stem|usc|eads?)\b|"
     # US cities/metros (full names only — no ambiguous abbreviations).
