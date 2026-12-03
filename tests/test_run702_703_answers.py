@@ -469,10 +469,10 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
             fs_engine.resolve(ScreeningQuestion("•\tStrong proficiency in Underwater Basketweaving", "radio", ["Yes", "No"]))
         )
 
-    def test_linux_browser_context_avoids_windows_ua_mismatch(self):
+    def test_linux_browser_context_never_exposes_headless_chrome_ua(self):
         import asyncio
         from unittest.mock import AsyncMock, MagicMock, patch
-        from naukri_agent.browser.manager import BrowserManager
+        from naukri_agent.browser.manager import BrowserManager, DEFAULT_UA, EXTRA_HTTP_HEADERS
         from naukri_agent.config import BrowserConfig
 
         bm = BrowserManager(BrowserConfig(headless=True))
@@ -481,13 +481,13 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
         fake_pw = MagicMock(chromium=fake_chromium)
         fake_cm = MagicMock(start=AsyncMock(return_value=fake_pw))
 
-        with patch("naukri_agent.browser.manager.async_playwright", return_value=fake_cm), \
-             patch("naukri_agent.browser.manager.sys.platform", "linux"):
+        with patch("naukri_agent.browser.manager.async_playwright", return_value=fake_cm):
             asyncio.run(bm.start())
 
         ctx_kwargs = fake_browser.new_context.await_args.kwargs
-        self.assertNotIn("user_agent", ctx_kwargs)
-        self.assertEqual(list(ctx_kwargs["extra_http_headers"].keys()), ["Accept-Language"])
+        self.assertEqual(ctx_kwargs["user_agent"], DEFAULT_UA)
+        self.assertNotIn("HeadlessChrome", ctx_kwargs["user_agent"])
+        self.assertEqual(ctx_kwargs["extra_http_headers"], EXTRA_HTTP_HEADERS)
 
     def test_run860_review_questions_and_linkedin_blocked_filter(self):
         import asyncio
