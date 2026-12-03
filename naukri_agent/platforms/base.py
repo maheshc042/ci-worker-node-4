@@ -59,11 +59,12 @@ class BaseJobPlatform(ABC):
         Must handle its own UI elements, Chatbots, or popup logic.
         """
 
-    async def handle_messages(self) -> None:
+    async def handle_messages(self, *, deadline: float | None = None) -> list[dict]:
         """
         Optional post-apply hook to handle asynchronous platform messages/questionnaires.
         Does nothing by default. Platforms like Cutshort will override this.
         """
+        return []
 
 
 class PlatformWalledError(Exception):

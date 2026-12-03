@@ -39,16 +39,24 @@ from typing import Any
 from ..browser.artifacts import ArtifactStore
 from ..browser.manager import BrowserManager
 from ..browser.resilience import FatalAgentError, first_visible
-from ..config import PROJECT_ROOT, AgentConfig, ConfigError, JobProfile, NaukriAccount, Settings, validate_account_platform
+from ..config import (
+    PROJECT_ROOT,
+    AgentConfig,
+    ConfigError,
+    JobProfile,
+    NaukriAccount,
+    Settings,
+    validate_account_platform,
+)
 from ..core.answers import AnswerEngine
 from ..core.application_planner import ApplicationPlanner
 from ..core.filters import FilterEngine, impute_seniority
 from ..core.mailer import ColdEmailer
 from ..core.models import (
+    NON_HIRING_EMAIL_PREFIXES,
     ApplicationStatus,
     ApplyOutcome,
     Job,
-    NON_HIRING_EMAIL_PREFIXES,
     RunStats,
     RunStatus,
     SkipReason,
@@ -308,6 +316,35 @@ class Orchestrator:
             raise StopRun(
                 f"{self.platform_consecutive_failures} consecutive failures on {platform_name} — stopping platform"
             )
+
+    async def _raise_if_platform_stopped(
+        self, outcome: ApplyOutcome, platform: BaseJobPlatform, job: Job
+    ) -> None:
+        """Stop the current platform immediately on site-wide walls or quota exhaustion."""
+        if outcome.reason == SkipReason.CLOUDFLARE_CHALLENGE:
+            assert self.repo is not None
+            await self.repo.pause_platform(
+                self.account_key,
+                platform.platform_name,
+                (outcome.detail or "Cloudflare challenge wall")[:500],
+            )
+            log.warning(
+                "platform.cloudflare_paused",
+                platform=platform.platform_name,
+                job_id=job.job_id,
+            )
+            self.stats.errors.append(
+                f"{platform.platform_name} paused: Cloudflare challenge wall"
+            )
+            raise StopRun(f"cloudflare wall on {platform.platform_name} — platform paused")
+        if outcome.reason == SkipReason.DAILY_CAP and "quota" in (outcome.detail or "").lower():
+            log.warning(
+                "platform.daily_quota_expired",
+                platform=platform.platform_name,
+                job_id=job.job_id,
+            )
+            self.stats.errors.append(f"{platform.platform_name}: {outcome.detail}")
+            raise StopRun(f"daily quota expired on {platform.platform_name} — stopping platform")
 
     def _remember_job_outcome(self, company_key: str, title_key: str, outcome: ApplyOutcome) -> None:
         if company_key and (
@@ -756,7 +793,7 @@ class Orchestrator:
                                 log.warning("platform.stopped_early", platform=platform.platform_name, profile=profile.name, reason=str(stop))
                                 self.stats.errors.append(f"{platform.platform_name} ({profile.name}): {stop}")
                                 stop_msg = str(stop).lower()
-                                if "timeout" in stop_msg or "budget" in stop_msg or "consecutive" in stop_msg or "cloudflare" in stop_msg:
+                                if "timeout" in stop_msg or "budget" in stop_msg or "consecutive" in stop_msg or "cloudflare" in stop_msg or "quota" in stop_msg:
                                     if "cloudflare" in stop_msg:
                                         await self.repo.pause_platform(
                                             self.account_key, platform.platform_name, str(stop)[:500]
@@ -1571,25 +1608,9 @@ class Orchestrator:
 
                 self._remember_job_outcome(company_key, title_key, outcome)
 
-                # Cloudflare wall: the page cannot produce a modal, so every
-                # remaining job would fail identically. Pause the platform and
-                # stop it fast instead of burning the queue into the wall.
-                if outcome.reason == SkipReason.CLOUDFLARE_CHALLENGE:
-                    assert self.repo is not None
-                    await self.repo.pause_platform(
-                        self.account_key,
-                        platform.platform_name,
-                        (outcome.detail or "Cloudflare challenge wall")[:500],
-                    )
-                    log.warning(
-                        "platform.cloudflare_paused",
-                        platform=platform.platform_name,
-                        job_id=job.job_id,
-                    )
-                    self.stats.errors.append(
-                        f"{platform.platform_name} paused: Cloudflare challenge wall"
-                    )
-                    raise StopRun(f"cloudflare wall on {platform.platform_name} — platform paused")
+                # Site-wide walls or daily quota exhaustion: remaining jobs on this
+                # platform cannot succeed, so stop cleanly instead of burning failures.
+                await self._raise_if_platform_stopped(outcome, platform, job)
 
                 if outcome.status == ApplicationStatus.APPLIED:
                     applied_this_profile += 1
@@ -1759,13 +1780,7 @@ class Orchestrator:
                 log.exception("job.retry_unhandled_error", job_id=job.job_id, error=str(exc))
                 continue
             self._remember_job_outcome(company_key, title_key, outcome)
-            if outcome.reason == SkipReason.CLOUDFLARE_CHALLENGE:
-                await self.repo.pause_platform(
-                    self.account_key,
-                    platform.platform_name,
-                    (outcome.detail or "Cloudflare challenge wall")[:500],
-                )
-                raise StopRun(f"cloudflare wall on {platform.platform_name} — platform paused")
+            await self._raise_if_platform_stopped(outcome, platform, job)
             if outcome.status == ApplicationStatus.APPLIED:
                 applied += 1
                 self.applied_today += 1

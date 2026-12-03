@@ -849,6 +849,12 @@ class ChatbotHandler:
 
             stagnant_rounds = 0
             last_question = question.text
+            q_low = question.text.lower()
+            if "something went wrong" in q_low and "try again" in q_low:
+                result.error = "Naukri chatbot server error: Something went wrong. Please Try again later"
+                log.warning("chatbot.server_error_abort", question=question.text[:150])
+                await self.close()
+                return result
             log.info(
                 "chatbot.question",
                 index=index,

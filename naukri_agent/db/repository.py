@@ -104,7 +104,7 @@ class Repository:
             try:
                 async with asyncio.timeout(30.0):
                     return await self.pool.execute(query, *args)
-            except (OSError, socket.gaierror, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError, asyncio.TimeoutError) as exc:
+            except (OSError, socket.gaierror, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError) as exc:
                 if attempt == retries:
                     log.warning("db.execute_failed_after_retries", error=str(exc), attempt=attempt)
                     raise
@@ -116,7 +116,7 @@ class Repository:
             try:
                 async with asyncio.timeout(30.0):
                     return await self.pool.fetchrow(query, *args)
-            except (OSError, socket.gaierror, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError, asyncio.TimeoutError) as exc:
+            except (OSError, socket.gaierror, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError) as exc:
                 if attempt == retries:
                     log.warning("db.fetchrow_failed_after_retries", error=str(exc), attempt=attempt)
                     raise
@@ -128,7 +128,7 @@ class Repository:
             try:
                 async with asyncio.timeout(30.0):
                     return await self.pool.fetch(query, *args)
-            except (OSError, socket.gaierror, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError, asyncio.TimeoutError) as exc:
+            except (OSError, socket.gaierror, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError) as exc:
                 if attempt == retries:
                     log.warning("db.fetch_failed_after_retries", error=str(exc), attempt=attempt)
                     raise
@@ -520,7 +520,14 @@ class Repository:
                    AND a.account = $3
                    AND a.created_at > now() - ($1 || ' days')::interval
                    AND (
-                        a.status <> 'failed'
+                        (
+                            a.status <> 'failed'
+                            AND (
+                                a.status <> 'skipped'
+                                OR a.reason IS DISTINCT FROM 'daily_cap'
+                                OR a.created_at > now() - interval '12 hours'
+                            )
+                        )
                         OR a.reason = 'submission_unconfirmed'
                         OR a.created_at > now() - ($5 || ' hours')::interval
                    )
@@ -1043,20 +1050,31 @@ class Repository:
     async def seed_answer_kb(self, answers: dict[str, str], profile: str | None = None) -> int:
         """
         Sync YAML answers into the DB. YAML is the source of truth for seeded
-        entries; human-resolved review answers are inserted separately and win
-        via a lower priority value.
+        entries; obsolete `source='yaml'` rows removed from config.yaml are
+        pruned for this scope so stale wildcard/broad patterns cannot linger.
+        Human-resolved review answers live under other sources and are kept.
         """
-        if not answers:
-            return 0
         records = [(profile, pattern.strip().lower(), answer) for pattern, answer in answers.items()]
-        await self.pool.executemany(
+        active_patterns = [pat for _, pat, _ in records]
+        if records:
+            await self.pool.executemany(
+                """
+                INSERT INTO answer_kb (profile, pattern, answer, priority, source)
+                VALUES ($1, $2, $3, 100, 'yaml')
+                ON CONFLICT ON CONSTRAINT answer_kb_profile_pattern_key DO UPDATE
+                   SET answer = EXCLUDED.answer, source = 'yaml', updated_at = now()
+                """,
+                records,
+            )
+        await self.pool.execute(
             """
-            INSERT INTO answer_kb (profile, pattern, answer, priority)
-            VALUES ($1, $2, $3, 100)
-            ON CONFLICT ON CONSTRAINT answer_kb_profile_pattern_key DO UPDATE
-               SET answer = EXCLUDED.answer, updated_at = now()
+            DELETE FROM answer_kb
+             WHERE profile IS NOT DISTINCT FROM $1
+               AND source = 'yaml'
+               AND NOT (pattern = ANY($2::text[]))
             """,
-            records,
+            profile,
+            active_patterns,
         )
         return len(records)
 
@@ -1205,7 +1223,6 @@ class Repository:
         best_ratio = 0.0
         best_score = 0.0
         best_row: Any = None
-        best_same_profile = False
         TIE_BONUS_SAME_PROFILE = 0.02
         q_lower = q_norm.lower()
         numbers = re.findall(r"\d+(?:\.\d+)?", q_lower)
@@ -1222,7 +1239,6 @@ class Repository:
                 best_score = score
                 best_ratio = ratio
                 best_row = row
-                best_same_profile = same_profile
 
         AUTO_RESOLVE_THRESHOLD = 0.85
         if best_row is not None and best_ratio >= AUTO_RESOLVE_THRESHOLD:

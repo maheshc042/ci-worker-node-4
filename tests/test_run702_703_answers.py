@@ -6,9 +6,9 @@ from naukri_agent.core.answers import AnswerEngine, ExperienceAnswers
 from naukri_agent.core.filters import FilterEngine
 from naukri_agent.core.models import Job, ScreeningQuestion, SkipReason
 from naukri_agent.core.orchestrator import Orchestrator
-from naukri_agent.notify.notifier import header_prefix
 from naukri_agent.naukri.apply import ApplyEngine
 from naukri_agent.naukri.search import JobSearcher
+from naukri_agent.notify.notifier import header_prefix
 
 
 class TestArchivedAnswerRegressions(unittest.TestCase):
@@ -350,6 +350,7 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
 
     def test_cutshort_resume_name_matches_handles_sizes_and_tokens(self):
         from pathlib import Path
+
         from naukri_agent.platforms.cutshort import _resume_name_matches
 
         fs_path = Path("resumes/CV_Mahesh_Chitakoti_2026_1_.pdf")
@@ -472,7 +473,8 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
     def test_linux_browser_context_never_exposes_headless_chrome_ua(self):
         import asyncio
         from unittest.mock import AsyncMock, MagicMock, patch
-        from naukri_agent.browser.manager import BrowserManager, DEFAULT_UA, EXTRA_HTTP_HEADERS
+
+        from naukri_agent.browser.manager import DEFAULT_UA, EXTRA_HTTP_HEADERS, BrowserManager
         from naukri_agent.config import BrowserConfig
 
         bm = BrowserManager(BrowserConfig(headless=True))
@@ -492,6 +494,7 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
     def test_run860_review_questions_and_linkedin_blocked_filter(self):
         import asyncio
         from unittest.mock import MagicMock
+
         from naukri_agent.platforms.linkedin import LinkedInPlatform
 
         config = AgentConfig.load()

@@ -303,7 +303,16 @@ APPLY_SUCCESS = [
     "button#apply-button:text-is('Applied')",
 ]
 
+APPLY_QUOTA_EXPIRED = [
+    "div.apply-status-header.red:has-text('quota')",
+    "div.apply-status-header:has-text('daily quota')",
+    "div.apply-status-header:has-text('quota has been expired')",
+    "div[class*='apply-status-header']:has-text('quota')",
+    "text=/daily quota has been expired|quota has been expired|daily apply limit reached/i",
+]
+
 APPLY_ERROR_TOAST = [
+    "div.apply-status-header.red",
     "div.apply-message-error",
     "div.toast-error",
     "div[class*='error-toast']",

@@ -23,7 +23,14 @@ from ..browser.resilience import (
     safe_text,
 )
 from ..core.answers import AnswerEngine
-from ..core.models import ApplicationStatus, ApplyOutcome, FilterDecision, Job, SkipReason, NON_HIRING_EMAIL_PREFIXES
+from ..core.models import (
+    NON_HIRING_EMAIL_PREFIXES,
+    ApplicationStatus,
+    ApplyOutcome,
+    FilterDecision,
+    Job,
+    SkipReason,
+)
 from ..core.run_policy import RunPolicy, SideEffectBlocked
 from ..core.runtime_metrics import JobTiming, RuntimeMetrics
 from ..logging_setup import get_logger
@@ -625,11 +632,28 @@ class ApplyEngine:
         except Exception:
             return False
 
+    async def _is_quota_expired(self) -> bool:
+        """True when Naukri rejects submission due to daily apply quota exhaustion."""
+        if await self._fast_check(S.APPLY_QUOTA_EXPIRED):
+            return True
+        try:
+            from urllib.parse import unquote
+
+            cur_url = unquote(str(getattr(self.page, "url", "") or ""))
+            low = cur_url.lower()
+            if "/myapply/saveapply" in low and "multiapplyresp=" in low and ":403009" in low:
+                return True
+        except Exception:
+            pass
+        return False
+
     async def _wait_for_post_apply_event(self) -> str:
         extended_success = S.APPLY_SUCCESS
         for _ in range(100):  # ~15s resilient SLA poll for enterprise network latency
             if self._popup_opened:
                 return "popup"
+            if await self._is_quota_expired():
+                return "quota_expired"
             try:
                 title = await self.page.title()
                 if "Apply Confirmation" in title or "/apply/confirmation" in self.page.url:
@@ -763,6 +787,15 @@ class ApplyEngine:
         event_type = await self._wait_for_post_apply_event()
         jt.q_detect_s += time.perf_counter() - t_qdet_0
 
+        if event_type == "quota_expired" or await self._is_quota_expired():
+            log.warning("naukri.apply.daily_quota_expired", job_id=job.job_id, url=(self.page.url or "")[:140])
+            return ApplyOutcome(
+                status=ApplicationStatus.SKIPPED,
+                reason=SkipReason.DAILY_CAP,
+                detail="Naukri daily apply quota expired — stopping platform for today",
+                attempts=attempts,
+            )
+
         if event_type == "popup" or self._popup_opened:
             return ApplyOutcome(status=ApplicationStatus.EXTERNAL, reason=SkipReason.EXTERNAL_APPLY, detail="Third-party tab opened", attempts=attempts, external_url=self._is_company_url(self._last_popup_url))
 
@@ -819,7 +852,13 @@ class ApplyEngine:
             result = await chatbot.run()
             jt.q_answer_s += time.perf_counter() - t_qans_0
 
-            outcome = await self._handle_chatbot_result(job, profile, attempts, result)
+            outcome = await self._handle_chatbot_result(
+                job,
+                profile,
+                attempts,
+                result,
+                started_unapplied=started_unapplied,
+            )
             if outcome is not None:
                 return outcome
 
@@ -890,9 +929,24 @@ class ApplyEngine:
             )
             late_result = await late_chatbot.run()
             jt.q_answer_s += time.perf_counter() - t_late_0
-            late_outcome = await self._handle_chatbot_result(job, profile, attempts, late_result)
+            late_outcome = await self._handle_chatbot_result(
+                job,
+                profile,
+                attempts,
+                late_result,
+                started_unapplied=started_unapplied,
+            )
             if late_outcome is not None:
                 return late_outcome
+
+        if await self._is_quota_expired():
+            log.warning("naukri.apply.daily_quota_expired", job_id=job.job_id, url=(self.page.url or "")[:140])
+            return ApplyOutcome(
+                status=ApplicationStatus.SKIPPED,
+                reason=SkipReason.DAILY_CAP,
+                detail="Naukri daily apply quota expired — stopping platform for today",
+                attempts=attempts,
+            )
 
         # Compulsory verify pass for 1-click apply:
         # One fresh reload + server-rendered marker re-check separates a genuinely
@@ -923,7 +977,15 @@ class ApplyEngine:
             attempts=attempts,
         )
 
-    async def _handle_chatbot_result(self, job: Job, profile: str, attempts: int, result) -> ApplyOutcome | None:
+    async def _handle_chatbot_result(
+        self,
+        job: Job,
+        profile: str,
+        attempts: int,
+        result,
+        *,
+        started_unapplied: bool = False,
+    ) -> ApplyOutcome | None:
         """Map a finished screening run to an outcome.
 
         Returns None when answers went in but nothing confirms submission —
@@ -948,7 +1010,7 @@ class ApplyEngine:
             if result.answered > 0:
                 log.info("apply.chatbot_error_verifying_reload", job_id=job.job_id, answered=result.answered)
                 verdict = await self._verify_post_submit(job)
-                if verdict == "applied":
+                if verdict == "applied" or (verdict == "already_applied" and started_unapplied):
                     return ApplyOutcome(
                         status=ApplicationStatus.APPLIED,
                         detail="Naukri submission confirmation observed on verify pass",
@@ -968,12 +1030,22 @@ class ApplyEngine:
             shot = await self.artifacts.capture_failure(self.page, "chatbot-error", profile, job.job_id)
             return ApplyOutcome(status=ApplicationStatus.FAILED, detail=f"Chatbot error: {result.error}", screenshot_path=shot, questions_answered=result.answered, attempts=attempts)
 
+        if await self._is_quota_expired():
+            log.warning("naukri.apply.daily_quota_expired", job_id=job.job_id, url=(self.page.url or "")[:140])
+            return ApplyOutcome(
+                status=ApplicationStatus.SKIPPED,
+                reason=SkipReason.DAILY_CAP,
+                detail="Naukri daily apply quota expired — stopping platform for today",
+                questions_answered=result.answered,
+                attempts=attempts,
+            )
+
         toast = await safe_text(await first_visible(self.page, S.APPLY_ERROR_TOAST, timeout_ms=1_000))
         if toast:
             shot = await self.artifacts.capture_failure(self.page, "apply-rejected", profile, job.job_id)
             return ApplyOutcome(status=ApplicationStatus.FAILED, detail=f"Naukri rejection: {toast[:100]}", screenshot_path=shot, questions_answered=result.answered, attempts=attempts)
 
-        if await self._fast_check(S.JD_ALREADY_APPLIED):
+        if not started_unapplied and await self._fast_check(S.JD_ALREADY_APPLIED):
             return ApplyOutcome(
                 status=ApplicationStatus.ALREADY_APPLIED,
                 reason=SkipReason.ALREADY_APPLIED,
@@ -1007,7 +1079,7 @@ class ApplyEngine:
                 # Observe the job again without submitting a second application.
                 await human_pause(2500, 3500)
                 verdict = await self._verify_post_submit(job)
-            if verdict == "applied":
+            if verdict == "applied" or (verdict == "already_applied" and started_unapplied):
                 return ApplyOutcome(
                     status=ApplicationStatus.APPLIED,
                     detail="Naukri submission confirmation observed on verify pass",

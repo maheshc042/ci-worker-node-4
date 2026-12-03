@@ -765,6 +765,8 @@ class AnswerEngine:
         # are duration/notice questions, not a boolean willingness question.
         if re.search(r"\(days\)|in\s+days\b|how\s+many\s+days|how\s+soon\s+can\s+you\s+fill", text):
             return None
+        if re.search(r"\brate\b.*\b(?:scale|out\s+of)\b|\bon\s+a\s+scale\s+of\b", text):
+            return None
         if not _WILLINGNESS_INTENT.search(text) or _NEGATIVE_QUESTIONS.search(text):
             return None
 
@@ -924,6 +926,14 @@ class AnswerEngine:
             elif (
                 entry.tokens
                 and entry.index not in self._polarity_only
+                and not (
+                    tenure_q
+                    and entry.tokens <= {
+                        "experience", "experiences", "years", "year",
+                        "yrs", "yr", "total", "overall", "relevant",
+                        "work", "working", "hands", "hand", "long",
+                    }
+                )
                 and entry.tokens <= question_tokens
             ):
                 stage, matched = 1, len(entry.tokens)
@@ -1070,17 +1080,19 @@ class AnswerEngine:
             return None
         if not re.search(r"\b(?:yourself|your)\b", text):
             return None
-        if re.search(r"1\s*(?:-|to|/)\s*5\b|scale\s+of\s+1\s*-\s*5\b|out\s+of\s+5\b", text):
+        if re.search(r"1\s*(?:-|to|/)\s*5\b|scale\s+of\s+1\s*(?:-|to|/|\s)\s*5\b|out\s+of\s+5\b", text):
             rating = "4"
-        elif re.search(r"1\s*(?:-|to|/)\s*10\b|scale\s+of\s+1\s*-\s*10\b|out\s+of\s+10\b", text):
+        elif re.search(r"1\s*(?:-|to|/)\s*10\b|scale\s+of\s+1\s*(?:-|to|/|\s)\s*10\b|out\s+of\s+10\b", text):
             rating = "8"
         else:
             return None
+        rating_aliases = {"dsa": ("data structures", "algorithms")}
         for skill, years in (self.experience.skills or {}).items():
             phrase = _normalise(skill)
             if not phrase:
                 continue
-            if _contains_word(text, phrase):
+            candidates = (phrase, *rating_aliases.get(phrase, ()))
+            if any(_contains_word(text, c) for c in candidates):
                 try:
                     if float(years) <= 0:
                         return None
@@ -1664,10 +1676,13 @@ class AnswerEngine:
             longest = matched[0][0]
             values = [years for phrase, years in matched if phrase == longest or phrase not in longest]
             strategy = (config.multi_skill_strategy or "max").lower()
-            
-            if strategy == "min": value = min(values)
-            elif strategy == "avg": value = round(sum(values) / len(values), 1)
-            else: value = max(values)
+
+            if strategy == "min":
+                value = min(values)
+            elif strategy == "avg":
+                value = round(sum(values) / len(values), 1)
+            else:
+                value = max(values)
 
             if config.total_years is not None:
                 value = min(value, config.total_years)

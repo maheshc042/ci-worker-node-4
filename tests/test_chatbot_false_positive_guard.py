@@ -327,8 +327,8 @@ class TestChatbotFalsePositiveGuard(unittest.IsolatedAsyncioTestCase):
 
     async def test_chatbot_scopes_classify_input_inside_drawer(self):
         """Background JD industry chips on page must never bleed into chatbot _classify_input."""
-        from naukri_agent.naukri import chatbot as cb_mod
         from naukri_agent.core.run_policy import RunPolicy
+        from naukri_agent.naukri import chatbot as cb_mod
 
         page = MagicMock()
         drawer = MagicMock()
@@ -471,6 +471,241 @@ class TestChatbotFalsePositiveGuard(unittest.IsolatedAsyncioTestCase):
             res = await client.batch_match_scores([f"job-{i}" for i in range(60)])
         self.assertEqual(res, {})
         self.assertLessEqual(calls, 6)
+
+    async def test_naukri_quota_expired_url_multiapply_403009_skips_with_daily_cap(self):
+        """Redirect to /myapply/saveApply?multiApplyResp={job:403009} must immediately
+        classify as SKIPPED(DAILY_CAP) rather than failing as submission_unconfirmed."""
+        page = MagicMock()
+        page.url = (
+            "https://www.naukri.com/myapply/saveApply?"
+            "strJobsarr=[301126022465]&multiApplyResp=%7B%22301126022465%22%3A403009%7D"
+        )
+        engine = ApplyEngine(
+            page, MagicMock(), MagicMock(), policy=RunPolicy(dry_run=False, side_effects_enabled=True)
+        )
+        engine._fast_check = AsyncMock(return_value=False)
+        self.assertTrue(await engine._is_quota_expired())
+
+        btn = MagicMock()
+        btn.is_visible = AsyncMock(return_value=True)
+        btn.is_enabled = AsyncMock(return_value=True)
+        btn.inner_text = AsyncMock(return_value="Apply")
+        btn.scroll_into_view_if_needed = AsyncMock()
+        btn.click = AsyncMock()
+        page.locator.return_value.all = AsyncMock(return_value=[btn])
+        page.locator.return_value.first = btn
+
+        async def _no_markers(scope, sels, timeout_ms=4000):
+            if list(sels)[:1] == ["button#apply-button"]:
+                return btn
+            return None
+
+        with (
+            patch("naukri_agent.naukri.apply.first_visible", new=AsyncMock(side_effect=_no_markers)),
+            patch("naukri_agent.naukri.apply.dismiss_overlays", new=AsyncMock()),
+            patch("naukri_agent.naukri.apply.human_pause", new=AsyncMock()),
+            patch("naukri_agent.naukri.apply.asyncio.sleep", new=AsyncMock()),
+            patch.object(engine, "_submit_effect_seen", new=AsyncMock(return_value=True)),
+        ):
+            outcome = await engine._submit(
+                Job(job_id="reco-301126022465", title="Fullstack Engineer", company="Karini Ai", url="https://www.naukri.com/job-listings-301126022465"),
+                "Full Stack / Web Developer",
+                1,
+                MagicMock(),
+            )
+        from naukri_agent.core.models import SkipReason
+
+        self.assertEqual(outcome.status, ApplicationStatus.SKIPPED)
+        self.assertEqual(outcome.reason, SkipReason.DAILY_CAP)
+        self.assertIn("quota expired", outcome.detail.lower())
+
+    async def test_naukri_quota_expired_dom_banner_stops_poll_immediately(self):
+        """Visible S.APPLY_QUOTA_EXPIRED banner must return 'quota_expired' on first poll."""
+        page = MagicMock()
+        page.url = "https://www.naukri.com/myapply/saveApply"
+        page.title = AsyncMock(return_value="Naukri")
+        engine = ApplyEngine(
+            page, MagicMock(), MagicMock(), policy=RunPolicy(dry_run=False, side_effects_enabled=True)
+        )
+
+        async def _fast(sels):
+            return sels == S.APPLY_QUOTA_EXPIRED
+
+        engine._fast_check = AsyncMock(side_effect=_fast)
+        self.assertEqual(await engine._wait_for_post_apply_event(), "quota_expired")
+
+    async def test_chatbot_started_unapplied_disabled_applied_button_marks_applied(self):
+        """When job started unapplied and chatbot answered questions, a disabled
+        'Applied' button on reload (_verify_post_submit == 'already_applied') must
+        promote to APPLIED rather than misclassifying as ALREADY_APPLIED."""
+        page = MagicMock()
+        page.url = "https://www.naukri.com/job-listings-011226025721"
+        artifacts = MagicMock()
+        engine = ApplyEngine(
+            page, MagicMock(), artifacts, policy=RunPolicy(dry_run=False, side_effects_enabled=True)
+        )
+        # Simulate in-place disabled 'Applied' marker appearing right after chatbot finish.
+        engine._fast_check = AsyncMock(side_effect=lambda sels: sels == S.JD_ALREADY_APPLIED)
+        engine._verify_post_submit = AsyncMock(return_value="already_applied")
+
+        res = ChatbotResult()
+        res.completed = True
+        res.answered = 3
+        job = Job(job_id="reco-011226025721", title="Full Stack", company="Co", url=page.url)
+
+        with (
+            patch("naukri_agent.naukri.apply.first_visible", new=AsyncMock(return_value=None)),
+            patch("naukri_agent.naukri.apply.human_pause", new=AsyncMock()),
+        ):
+            outcome = await engine._handle_chatbot_result(
+                job, "Full Stack / Web Developer", 1, res, started_unapplied=True
+            )
+        self.assertIsNotNone(outcome)
+        self.assertEqual(outcome.status, ApplicationStatus.APPLIED)
+        self.assertEqual(outcome.questions_answered, 3)
+
+    async def test_known_job_ids_re_eligible_after_daily_cap_skip(self):
+        """daily_cap skips must only suppress re-tries inside the 12h cooldown, not 90d."""
+        from naukri_agent.db.repository import Repository
+
+        pool = MagicMock()
+        pool.fetch = AsyncMock(return_value=[])
+        repo = Repository(pool)
+        await repo.known_job_ids("Full Stack / Web Developer", 90, "secondary", "naukri")
+        sql = pool.fetch.await_args.args[0]
+        self.assertIn("OR a.reason IS DISTINCT FROM 'daily_cap'", sql)
+
+    async def test_orchestrator_daily_quota_stops_platform_without_pausing(self):
+        """Platform daily quota outcome must stop the platform cleanly via StopRun
+        without pausing platform_state or incrementing consecutive failures."""
+        from naukri_agent.config import load_config
+        from naukri_agent.core.models import ApplyOutcome, Job, SkipReason
+        from naukri_agent.core.orchestrator import Orchestrator, StopRun
+
+        cfg = load_config()
+        o = Orchestrator.__new__(Orchestrator)
+        o.config = cfg
+        o.account_key = "secondary"
+        o.consecutive_failures = 0
+        o.platform_consecutive_failures = 0
+        o.platform_dialog_open_streak = 0
+        o.applied_today = 27
+        o._profile_applied = {}
+        o._company_applied = {}
+        o._seen_company_title = set()
+        o._background_tasks = set()
+        o.stats = MagicMock(errors=[])
+        o.repo = MagicMock(pause_platform=AsyncMock())
+
+        # Invoke Orchestrator._raise_if_platform_stopped directly.
+        outcome = ApplyOutcome(
+            status=ApplicationStatus.SKIPPED,
+            reason=SkipReason.DAILY_CAP,
+            detail="Naukri daily apply quota expired — stopping platform for today",
+        )
+        platform = MagicMock(platform_name="naukri")
+        job = Job(job_id="reco-301126022465", title="Fullstack Engineer", company="Karini Ai", url="https://www.naukri.com/job-listings-301126022465")
+        with self.assertRaises(StopRun) as ctx:
+            await o._raise_if_platform_stopped(outcome, platform, job)
+        self.assertIn("quota", str(ctx.exception).lower())
+        o.repo.pause_platform.assert_not_awaited()
+
+    def test_generic_tenure_kb_tokens_never_hijack_skill_questions(self):
+        """A legacy generic tenure KB entry must not steal skill-specific questions
+        via bag-of-words token overlap on {'years', 'experience'}."""
+        from naukri_agent.core.answers import AnswerEngine, ExperienceAnswers
+        from naukri_agent.core.models import ScreeningQuestion
+
+        eng = AnswerEngine(
+            kb=[("how many years of experience do you have?*", "0-5 years")],
+            experience=ExperienceAnswers(total_years=3, default_years=3, skills={"python": 2, "gcp": 0}),
+        )
+        q_py = ScreeningQuestion(
+            text="How many years of experience do you have in Python?",
+            kind="text",
+            options=[],
+        )
+        ans_py = eng.resolve(q_py)
+        self.assertIsNotNone(ans_py)
+        self.assertEqual(ans_py.value, "2")
+
+        q_gcp = ScreeningQuestion(
+            text="How many years of experience do you have in GCP?",
+            kind="text",
+            options=[],
+        )
+        ans_gcp = eng.resolve(q_gcp)
+        self.assertIsNotNone(ans_gcp)
+        self.assertEqual(ans_gcp.value, "0")
+
+    def test_self_rating_space_scale_and_willingness_guard(self):
+        """'on a scale of 1 10' must score mapped skills (DSA -> 8) and never
+        leak 'Yes' from willingness for unlisted skills."""
+        from naukri_agent.core.answers import AnswerEngine, ExperienceAnswers
+        from naukri_agent.core.models import ScreeningQuestion
+
+        eng = AnswerEngine(
+            kb=[],
+            experience=ExperienceAnswers(total_years=3, default_years=3, skills={"dsa": 3}),
+        )
+        q_dsa = ScreeningQuestion(
+            text="How would you rate your Data Structures & Algorithms skills on a scale of 1 10?",
+            kind="text",
+            options=[],
+        )
+        ans_dsa = eng.resolve(q_dsa)
+        self.assertIsNotNone(ans_dsa)
+        self.assertEqual(ans_dsa.value, "8")
+
+        q_unlisted = ScreeningQuestion(
+            text="How would you rate your Cobol skills on a scale of 1 10?",
+            kind="text",
+            options=[],
+        )
+        self.assertIsNone(eng.resolve(q_unlisted))
+
+    async def test_chatbot_server_error_aborts_instead_of_stalling(self):
+        """'Something went wrong. Please Try again later' must abort with error
+        instead of clicking 'Try again' until the 300s job cap fires."""
+        from naukri_agent.core.models import ScreeningQuestion
+
+        page = MagicMock()
+        handler = cb_mod.ChatbotHandler(
+            page, MagicMock(), RunPolicy(dry_run=False, side_effects_enabled=True)
+        )
+        handler.is_open = AsyncMock(return_value=True)
+        handler.close = AsyncMock()
+        handler._current_question = AsyncMock(
+            return_value=ScreeningQuestion(
+                text="Something went wrong. Please Try again later",
+                kind="radio",
+                options=["Try again"],
+            )
+        )
+        with (
+            patch.object(cb_mod, "first_visible", new=AsyncMock(return_value=MagicMock())),
+            patch.object(cb_mod, "dismiss_overlays", new=AsyncMock()),
+        ):
+            res = await handler.run()
+        self.assertFalse(res.completed)
+        self.assertIsNotNone(res.error)
+        self.assertIn("Something went wrong", res.error)
+        handler.close.assert_awaited_once()
+
+    async def test_seed_answer_kb_prunes_removed_yaml_entries(self):
+        """seed_answer_kb must delete obsolete source='yaml' rows no longer in YAML."""
+        from naukri_agent.db.repository import Repository
+
+        pool = MagicMock()
+        pool.executemany = AsyncMock()
+        pool.execute = AsyncMock()
+        repo = Repository(pool)
+        await repo.seed_answer_kb({"total experience": "3"}, profile=None)
+        pool.executemany.assert_awaited_once()
+        pool.execute.assert_awaited_once()
+        sql = pool.execute.await_args.args[0]
+        self.assertIn("source = 'yaml'", sql)
+        self.assertIn("DELETE FROM answer_kb", sql)
 
 if __name__ == "__main__":
     unittest.main()
