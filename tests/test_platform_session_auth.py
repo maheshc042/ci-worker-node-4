@@ -142,3 +142,30 @@ class TestPlatformSessionAuth(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("extra_http_headers", ctx_kwargs)
         ctx.add_init_script.assert_not_awaited()
         ctx.route.assert_not_awaited()
+        launch_kwargs = fake_chromium.launch.await_args.kwargs
+        self.assertEqual(launch_kwargs["ignore_default_args"], ["--enable-automation"])
+        self.assertNotIn("--disable-gpu", launch_kwargs["args"])
+        self.assertNotIn("--no-sandbox", launch_kwargs["args"])
+
+    def test_merge_storage_states_preserves_other_platform_cookies(self):
+        from naukri_agent.browser.manager import merge_storage_states
+
+        existing = {
+            "cookies": [
+                {"domain": ".naukri.com", "name": "nauk_at", "path": "/", "value": "old_nauk"},
+                {"domain": "www.instahyre.com", "name": "sessionid", "path": "/", "value": "ih123"},
+            ],
+            "origins": [{"origin": "https://www.naukri.com", "localStorage": [{"name": "a", "value": "1"}]}],
+        }
+        incoming = {
+            "cookies": [
+                {"domain": "cutshort.io", "name": "cutshort_authentication", "path": "/", "value": "cs999"},
+            ],
+            "origins": [{"origin": "https://cutshort.io", "localStorage": [{"name": "token", "value": "t"}]}],
+        }
+        merged = merge_storage_states(existing, incoming)
+        by_name = {c["name"]: c["value"] for c in merged["cookies"]}
+        self.assertEqual(by_name["nauk_at"], "old_nauk")
+        self.assertEqual(by_name["sessionid"], "ih123")
+        self.assertEqual(by_name["cutshort_authentication"], "cs999")
+        self.assertEqual({o["origin"] for o in merged["origins"]}, {"https://www.naukri.com", "https://cutshort.io"})

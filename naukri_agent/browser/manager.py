@@ -21,6 +21,9 @@ Design decisions:
 
 from __future__ import annotations
 
+import os
+import shutil
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -46,6 +49,46 @@ SESSION_KEY = "naukri:session:primary"
 
 def linkedin_session_key(account_session_key: str) -> str:
     return f"{account_session_key}:linkedin"
+
+
+def find_system_chrome() -> str | None:
+    """Locate a locally installed Google Chrome executable for native CDP logins."""
+    candidates = [
+        shutil.which("chrome"),
+        shutil.which("google-chrome"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+    ]
+    return next((p for p in candidates if p and Path(p).exists()), None)
+
+
+def merge_storage_states(
+    existing: dict[str, Any] | None,
+    incoming: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Merge Playwright storage_state cookies & origins without clobbering other platforms."""
+    cookie_map: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for state in (existing or {}, incoming or {}):
+        for cookie in state.get("cookies", []) or []:
+            key = (
+                str(cookie.get("domain", "")),
+                str(cookie.get("name", "")),
+                str(cookie.get("path", "/")),
+            )
+            cookie_map[key] = dict(cookie)
+
+    origin_map: dict[str, dict[str, Any]] = {}
+    for state in (existing or {}, incoming or {}):
+        for origin_item in state.get("origins", []) or []:
+            origin = str(origin_item.get("origin", ""))
+            if origin:
+                origin_map[origin] = dict(origin_item)
+
+    return {"cookies": list(cookie_map.values()), "origins": list(origin_map.values())}
 
 # Cloudflare cookie names. A cf_clearance minted under flagged automation
 # poisons every later run: presenting it forces re-validation loops no
@@ -237,13 +280,24 @@ class BrowserManager:
 
     async def _start_browser_locked(self) -> None:
         assert self._playwright is not None
-        launch_kwargs: dict[str, Any] = {
-            "headless": self.config.headless,
-            "slow_mo": self.config.slow_mo_ms,
-            # A system Chrome channel is not guaranteed to exist in
-            # production (Docker); fall back to bundled Chromium there.
-            "args": LAUNCH_ARGS,
-        }
+        if self.clean_identity:
+            launch_kwargs: dict[str, Any] = {
+                "headless": self.config.headless,
+                "slow_mo": self.config.slow_mo_ms,
+                "ignore_default_args": ["--enable-automation"],
+                "args": [
+                    "--disable-blink-features=AutomationControlled",
+                    f"--window-size={self.config.viewport_width},{self.config.viewport_height}",
+                ],
+            }
+        else:
+            launch_kwargs = {
+                "headless": self.config.headless,
+                "slow_mo": self.config.slow_mo_ms,
+                # A system Chrome channel is not guaranteed to exist in
+                # production (Docker); fall back to bundled Chromium there.
+                "args": LAUNCH_ARGS,
+            }
         try:
             self._browser = await self._playwright.chromium.launch(
                 channel="chrome", **launch_kwargs

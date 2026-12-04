@@ -312,6 +312,7 @@ def login(
         repo = await Repository.create()
         browser_config = config.browser.model_copy(update={"headless": not headed})
         artifacts = ArtifactStore(settings.artifacts_dir, "login")
+        from .browser.manager import find_system_chrome, merge_storage_states
         from .browser.resilience import first_visible, human_pause, human_type
 
         selected_platforms = [platform.lower()]
@@ -320,6 +321,114 @@ def login(
             if target.key == "primary":
                 selected_platforms.extend(["cutshort", "wellfound", "linkedin", "instahyre"])
 
+        async def _native_chrome_login(plat: str, start_url: str) -> bool:
+            import socket
+            import subprocess
+            from playwright.async_api import async_playwright
+
+            chrome_exe = find_system_chrome()
+            if not chrome_exe:
+                return False
+
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+
+            profile_dir = (settings.artifacts_dir / "login_chrome_profile").resolve()
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            proc = subprocess.Popen(
+                [
+                    chrome_exe,
+                    f"--remote-debugging-port={port}",
+                    f"--user-data-dir={profile_dir}",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    start_url,
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            console.print(f"[cyan]Opened native Google Chrome (no automation flags) at {start_url}[/cyan]")
+            console.print("[yellow]Complete OTP / Login Link / Google SSO in Chrome, then press [ENTER] here to save your session...[/yellow]")
+            try:
+                loop = asyncio.get_running_loop()
+                while True:
+                    resp = await loop.run_in_executor(
+                        None, input, "\nPress ENTER after logging in (or type 'skip' + ENTER to abort): "
+                    )
+                    if resp.strip().lower() in {"skip", "abort", "q"}:
+                        console.print(f"[yellow]Skipped {plat.title()} native login.[/yellow]")
+                        return True
+                    if proc.poll() is not None:
+                        console.print("[red]Chrome window was closed before saving session.[/red]")
+                        return True
+                    async with async_playwright() as pw:
+                        cdp_browser = None
+                        for _ in range(15):
+                            try:
+                                cdp_browser = await pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+                                break
+                            except Exception:
+                                await asyncio.sleep(0.3)
+                        if cdp_browser is None or not cdp_browser.contexts:
+                            console.print("[red]Could not attach to the Chrome login window. Try again or press Ctrl+C.[/red]")
+                            return True
+                        ctx = cdp_browser.contexts[0]
+                        state = await ctx.storage_state()
+                        cookies = state.get("cookies", [])
+                        if plat == "cutshort":
+                            ok = any(
+                                "cutshort" in (c.get("domain") or "")
+                                and c.get("name") == "cutshort_authentication"
+                                and c.get("value")
+                                for c in cookies
+                            ) or any(
+                                "cutshort.io/profile" in (pg.url or "").lower()
+                                and "redirect_url=" not in (pg.url or "").lower()
+                                for pg in ctx.pages
+                            )
+                        else:
+                            from .platforms.wellfound import WellfoundPlatform
+                            check_page = next((pg for pg in ctx.pages if "wellfound.com" in (pg.url or "").lower()), None)
+                            if check_page is not None:
+                                wf_check = WellfoundPlatform(check_page, target, artifacts, RunPolicy(dry_run=True), config=config)
+                                ok = await wf_check._is_authenticated()
+                            else:
+                                ok = False
+                        await cdp_browser.close()
+                        if not ok:
+                            console.print(f"[yellow]{plat.title()} login is not confirmed yet. Finish logging in inside Chrome and press ENTER again.[/yellow]")
+                            continue
+                        existing_state = await repo.load_session(target.session_key)
+                        merged = merge_storage_states(existing_state, state)
+                        await repo.save_session(target.session_key, merged)
+                        await repo.resume_platform(target.key, plat)
+                        console.print(f"[green]✓ {plat.title()} session captured from native Chrome, merged into Postgres, and resumed![/green]")
+                        return True
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except Exception:
+                    proc.kill()
+
+        remaining_platforms = list(selected_platforms)
+        if headed and find_system_chrome():
+            native_handled: list[str] = []
+            for p in list(remaining_platforms):
+                if p == "cutshort":
+                    if await _native_chrome_login("cutshort", "https://cutshort.io/profile/jobs"):
+                        native_handled.append("cutshort")
+                elif p == "wellfound":
+                    if await _native_chrome_login("wellfound", "https://wellfound.com/login"):
+                        native_handled.append("wellfound")
+            remaining_platforms = [p for p in remaining_platforms if p not in native_handled]
+
+        if not remaining_platforms:
+            await close_pool()
+            return
+
+        selected_platforms = remaining_platforms
         clean_login = platform.lower() in {"cutshort", "wellfound", "instahyre"}
         try:
             async with BrowserManager(
