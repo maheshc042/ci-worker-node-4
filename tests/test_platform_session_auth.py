@@ -169,3 +169,12 @@ class TestPlatformSessionAuth(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(by_name["sessionid"], "ih123")
         self.assertEqual(by_name["cutshort_authentication"], "cs999")
         self.assertEqual({o["origin"] for o in merged["origins"]}, {"https://www.naukri.com", "https://cutshort.io"})
+
+    def test_cli_login_has_no_shadowed_runpolicy_closure(self):
+        from naukri_agent import cli
+
+        names_in_main_closure = []
+        for const in cli.login.__code__.co_consts:
+            if getattr(const, "co_name", "") == "_main":
+                names_in_main_closure.extend(const.co_cellvars)
+        self.assertNotIn("RunPolicy", names_in_main_closure)

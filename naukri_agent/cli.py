@@ -503,7 +503,6 @@ def login(
 
                     elif p == "wellfound":
                         from .platforms.wellfound import WellfoundPlatform
-                        from .core.run_policy import RunPolicy
 
                         wf = WellfoundPlatform(page, target, artifacts, RunPolicy(dry_run=True), config=config)
                         await page.goto("https://wellfound.com/jobs", wait_until="domcontentloaded")
