@@ -1334,8 +1334,17 @@ class CutshortPlatform(BaseJobPlatform):
             ],
             timeout_ms=3000,
         )
+        redirected_to_login = "redirect_url=" in (self.page.url or "").lower()
 
-        if login_prompt:
+        if login_prompt or redirected_to_login:
+            is_headless = getattr(getattr(self.config, "browser", None), "headless", True) if self.config else True
+            if is_headless:
+                log.warning(
+                    "cutshort.auth.headless_session_missing",
+                    url=self.page.url,
+                    msg="Cutshort session is not authenticated. Run 'python -m naukri_agent login --platform cutshort' interactively.",
+                )
+                return False
             log.info(
                 "cutshort.auth.google_sso_required",
                 msg="Cutshort uses Google SSO. Please log in using 'Sign in with Google' in the opened browser window.",
@@ -1348,7 +1357,7 @@ class CutshortPlatform(BaseJobPlatform):
 
             for _ in range(90):
                 await human_pause(1000, 1000)
-                if not await first_visible(
+                if "redirect_url=" not in (self.page.url or "").lower() and not await first_visible(
                     self.page,
                     ["text=Candidate login", "a[href*='/login']", "button:has-text('Sign in with Google')"],
                     timeout_ms=500,

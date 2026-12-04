@@ -1091,6 +1091,45 @@ class TestRun811Reviews(unittest.TestCase):
         assert res is not None
         self.assertEqual(res.value, "No")
 
+    def test_prior_interview_cooldown_always_no(self):
+        for prompt in (
+            "* Select an option Yes No Have you ever appeared for an Interview at any Exl location during the last 90 days?",
+            "Have you interviewed with Accenture in the last 6 months?",
+            "Have you previously attended an interview at TCS?",
+        ):
+            res = self.engine.resolve(ScreeningQuestion(prompt, "radio", ["Yes", "No"]))
+            self.assertIsNotNone(res)
+            assert res is not None
+            self.assertEqual(res.value, "No")
+
+    def test_total_and_engineering_experience_variants(self):
+        from naukri_agent.core.answers import AnswerEngine, ExperienceAnswers
+
+        eng = AnswerEngine([], experience=ExperienceAnswers(total_years=3))
+        for prompt in (
+            "What is your total years of experience ?",
+            "How many years of Engineering experience do you currently have?",
+        ):
+            res = eng.resolve(ScreeningQuestion(prompt, "text", []))
+            self.assertIsNotNone(res)
+            assert res is not None
+            self.assertEqual(res.value, "3")
+
+    def test_composite_page_blob_cannot_hijack_single_salary_question(self):
+        from naukri_agent.core.answers import AnswerEngine
+
+        blob_engine = AnswerEngine(
+            [(
+                "apply to shuru 3/4 pages additional questions current ctc (fixed) ?* expected ctc (fixed) ?*",
+                "Python: 2 years | Current CTC: 4 LPA | Expected CTC: 7 LPA",
+            )],
+            profile_answers={"current ctc": "4"},
+        )
+        res = blob_engine.resolve(ScreeningQuestion("What is your current salary?", "text", []))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res.value, "4")
+
     def test_pf_for_all_employments_yes(self):
         q = ScreeningQuestion(
             "Do you have PF for all of your employments?",

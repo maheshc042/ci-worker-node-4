@@ -46,9 +46,9 @@ _EXPERIENCE_INTENT = re.compile(
 )
 
 _TOTAL_EXPERIENCE_INTENT = re.compile(
-    r"\b(?:total|over\s*all|cumulative|aggregate)\s+(?:work\s+|professional\s+)?"
+    r"\b(?:total|over\s*all|cumulative|aggregate)\s+(?:years?\s+(?:of\s+)?|yrs?\s+(?:of\s+)?)?(?:work\s+|professional\s+|engineering\s+)?"
     r"(?:experience|exp)\b|"
-    r"how\s+many\s+years\s+(?:of\s+)?experience\s+do\s+you\s+have(?:\s+in\s+total)?\s*[?.!*]*$",
+    r"\b(?:how\s+many\s+years|what\s+is\s+(?:your\s+)?(?:total\s+)?years?)\s+(?:of\s+)?(?:(?:work|professional|overall|engineering)\s+)?experience(?:\s+do\s+you(?:\s+currently)?\s+have)?(?:\s+in\s+total)?\s*[?.!*]*$",
     re.IGNORECASE,
 )
 
@@ -402,7 +402,7 @@ class AnswerEngine:
 
         self.entries: list[_Entry] = []
         for index, (pattern, answer, source) in enumerate(raw):
-            if not pattern:
+            if not pattern or str(answer or "").strip().lower().startswith("retired:"):
                 continue
             compiled: re.Pattern[str] | None = None
             if pattern.startswith("re:"):
@@ -900,6 +900,17 @@ class AnswerEngine:
         for entry in self.entries:
             if not entry.pattern:
                 continue
+            # Never let historical multi-question page-dump answers ("Q1: A | Q2: B")
+            # match an unrelated single-question prompt via fuzzy token overlap.
+            is_composite_blob = (
+                entry.regex is None
+                and (
+                    "pages additional questions" in entry.pattern
+                    or bool(re.search(r":\s*[^|]+\|", entry.answer or ""))
+                )
+            )
+            if is_composite_blob and entry.pattern.rstrip(" ?") != text.rstrip(" ?"):
+                continue
             if entry.regex is None and entry.pattern in _bare_polarity and text_stripped != entry.pattern:
                 continue
             if exact_only and not (
@@ -1128,13 +1139,32 @@ class AnswerEngine:
         return None
 
     def _resolve_prior_employer(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
-        """Resolves prior-employer screening questions (e.g. 'employed with Wipro or its subsidiaries before?')."""
+        """Resolves prior-employer & interview-cooldown screening questions (always No)."""
         if re.search(
             r"\b(?:i\s+)?currently\s+work\s+(?:at|for)\s+(?:microsoft|linkedin)\b|"
             r"\b(?:microsoft|linkedin)\s*-\s*(?:full\s+time\s+employee|employee|intern|contingent\s+worker|agency\s+temp|business\s+guest|vendor|contractor|joint\s+venture)\b",
             text,
         ):
             return self._fit_to_options("No", question, "intent:prior_employer", "intent-map")
+        if re.search(
+            r"\bhow\s+many\s+years\b|\bcurrent\s+employer\b|\bare\s+you\s+(?:currently\s+)?employed\b|"
+            r"\bwilling\s+to\s+attend\b|\bcomfortable\s+(?:with\s+)?attending\b|\bavailable\s+for\b",
+            text,
+        ):
+            return None
+        prior_interview = bool(
+            re.search(
+                r"\b(?:appeared\s+(?:for|in)|attended|undergone|taken)\s+(?:an?\s+|any\s+)?interview\b|"
+                r"\binterviewed\s+(?:with|at|by|for)\b",
+                text,
+            )
+            and re.search(
+                r"\b(?:ever|before|previously|last\s+\d+|past\s+\d+|earlier)\b",
+                text,
+            )
+        )
+        if prior_interview:
+            return self._fit_to_options("No", question, "intent:prior_interview", "intent-map")
         if not re.search(
             r"\b(?:employed\s+(?:with|by|at|in)|worked\s+(?:with|by|at|for)|work\s+for)\b|"
             r"\b(?:ex|former)[-\s]+employee\b",
@@ -1146,8 +1176,6 @@ class AnswerEngine:
             r"\b(?:ex|former)[-\s]+employee\b",
             text,
         ):
-            return None
-        if re.search(r"\bhow\s+many\s+years\b|\bcurrent\s+employer\b|\bare\s+you\s+(?:currently\s+)?employed\b", text):
             return None
         return self._fit_to_options("No", question, "intent:prior_employer", "intent-map")
 
@@ -1771,6 +1799,8 @@ class AnswerEngine:
             if want in entry.pattern and (
                 "ctc" in entry.pattern or "salary" in entry.pattern or "pay" in entry.pattern
             ):
+                if "pages additional questions" in entry.pattern or not _NUMBER.search(str(entry.answer or "")):
+                    continue
                 fitted = self._fit_to_options(entry.answer, question, entry.pattern, entry.source)
                 if fitted is not None:
                     log.info(

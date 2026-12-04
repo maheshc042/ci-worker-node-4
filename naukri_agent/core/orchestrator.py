@@ -553,6 +553,7 @@ class Orchestrator:
                 answers: AnswerEngine | None = None
                 total_timeout_s = self.config.run.run_timeout_minutes * 60
                 executed_platforms: list[BaseJobPlatform] = []
+                instantiated_platforms: list[BaseJobPlatform] = []
 
                 for p_idx, p_name in enumerate(platform_specs):
                     unbind_context("profile", "job_id")
@@ -674,7 +675,7 @@ class Orchestrator:
                         else:
                             continue
 
-                        executed_platforms.append(platform)
+                        instantiated_platforms.append(platform)
 
                         log.info("platform.start", platform=platform.platform_name)
                         t_login_0 = time.perf_counter()
@@ -723,6 +724,7 @@ class Orchestrator:
                         if platform.platform_name == "linkedin":
                             await browser.persist_linkedin_session()
                         await browser.persist_session()
+                        executed_platforms.append(platform)
                         if pause_reason and not self.dry_run:
                             await self.repo.resume_platform(self.account_key, platform.platform_name)
                             log.info("platform.resumed_successfully", platform=platform.platform_name)
@@ -1000,7 +1002,7 @@ class Orchestrator:
                 self.stats.forwarded += self._sidekick_queued
                 log.info("run.sidekick_pickup_queued", count=self._sidekick_queued)
             # Detach popup listeners before the page dies.
-            platforms_to_clean = locals().get('executed_platforms') or locals().get('active_platforms') or []
+            platforms_to_clean = locals().get('instantiated_platforms') or locals().get('executed_platforms') or locals().get('active_platforms') or []
             for platform in platforms_to_clean:
                 if hasattr(platform, "applier") and platform.applier is not None:
                     try:

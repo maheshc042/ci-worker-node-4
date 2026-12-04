@@ -703,3 +703,111 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
         # Foreign on-site guard (Run #863 transdata Lahore post)
         self.assertTrue(is_abroad_onsite("Hiring Alert On-site Lahore Junior Software Engineer"))
         self.assertFalse(is_abroad_onsite("Hiring Alert On-site Bengaluru Full Stack Engineer"))
+
+    def test_run882_883_resolved_review_questions(self):
+        config = AgentConfig.load()
+        kb = list(config.answers.items())
+        fs_engine = AnswerEngine(kb, config.profiles[0].answers)
+        ai_engine = AnswerEngine(kb, config.profiles[1].answers)
+
+        self.assertEqual(
+            fs_engine.resolve(ScreeningQuestion("How much experience do you have in Automation Engineer?", "text")).value,
+            "2",
+        )
+        self.assertEqual(
+            fs_engine.resolve(
+                ScreeningQuestion("How many years of hands-on experience do you have in Java + Selenium Automation?", "text")
+            ).value,
+            "0",
+        )
+        self.assertEqual(
+            ai_engine.resolve(
+                ScreeningQuestion(
+                    "Have you performed data quality checks, data validation, or data anomaly identification?",
+                    "radio",
+                    ["yes", "no"],
+                )
+            ).value,
+            "yes",
+        )
+        self.assertIn(
+            "FastAPI",
+            ai_engine.resolve(
+                ScreeningQuestion(
+                    "Describe one API integration you built end to end: which systems, what language, and how you handled errors.",
+                    "text",
+                )
+            ).value,
+        )
+        self.assertEqual(
+            ai_engine.resolve(
+                ScreeningQuestion(
+                    "Do you have experience working on financial data specifically with investment banking, stock market, financial market or capital market?",
+                    "text",
+                )
+            ).value,
+            "No",
+        )
+        self.assertIn(
+            "10,000+",
+            ai_engine.resolve(ScreeningQuestion("Do you have experience handling large volumes of data?", "text")).value,
+        )
+        self.assertEqual(
+            fs_engine.resolve(
+                ScreeningQuestion(
+                    "How much of your testing is automated today?",
+                    "radio",
+                    ["Under 25%", "Between 25-60%", "Over 60%"],
+                )
+            ).value,
+            "Between 25-60%",
+        )
+        self.assertEqual(
+            fs_engine.resolve(
+                ScreeningQuestion(
+                    "Are you currently working in an AI Engineer, Agentic AI Engineer, AI/ML Engineer or AI-First role where 70% of your time is spent on coding?",
+                    "radio",
+                    ["0-1", "1-2", "2+"],
+                )
+            ).value,
+            "1-2",
+        )
+        self.assertEqual(
+            ai_engine.resolve(
+                ScreeningQuestion(
+                    "Do you have any kind of disability?",
+                    "radio",
+                    ["I have a disability", "I don’t have a disability"],
+                )
+            ).value,
+            "I don’t have a disability",
+        )
+        self.assertEqual(
+            fs_engine.resolve(
+                ScreeningQuestion(
+                    "Have you owned at least one non-trivial system end-to-end (design → build → production)? (Yes/No)",
+                    "radio",
+                    ["Yes", "No"],
+                )
+            ).value,
+            "Yes",
+        )
+        self.assertEqual(
+            fs_engine.resolve(
+                ScreeningQuestion(
+                    "How many years of experience do you have building and running production software? (Looking for 7+)",
+                    "radio",
+                    ["Yes", "No"],
+                )
+            ).value,
+            "No",
+        )
+        self.assertIn(
+            "SahioNext",
+            fs_engine.resolve(
+                ScreeningQuestion(
+                    "In 2-3 sentences, describe a time you fixed a complex issue in a codebase or tech stack you didn’t know well. How did you approach it, and did you use any AI-assisted tools?",
+                    "text",
+                )
+            ).value,
+        )

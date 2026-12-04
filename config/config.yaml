@@ -370,7 +370,6 @@ answers:
   "are you currently located in bangalore?": "Yes"
   "how many year of experience you have as full stack developer?": "Skip this question"
   "how many years of experience do you have in java support?": "Skip this question"
-  "apply to talentgigs 3/4 pages additional questions what is your notice period? mention in days?* 1/20 1 of 20 characters what is your current ctc?* 1/20 1 of 20 characters what is your overal year of exp?* invalid input 140/20 140 of 20 characters how many years of exp in rag?* 1/20 1 of 20 characters how many years of experience with ai/ml?* 1/20 1 of 20 characters how many years of exp in mlops?* 1/20 1 of 20 characters back review 0 notifications": "Notice period: 0 days | Current CTC: 4 LPA | Overall experience: 3 years | RAG: 2 years | AI/ML: 2 years | MLOps: 2 years"
   "please submit your portfolio link (if you have a portfolio) or share a link to your best work": "https://github.com/maheshchichkoti"
   "this role is fully in-office at sector 65, gurugram. which describes you?": "I'm outside NCR and will relocate before joining"
   "hands-on experience with react.js": "1 year"
@@ -378,12 +377,9 @@ answers:
   "what is your expected annual ctc in ₹ lakh (lpa)?": "7"
   "which of these locations are you willing to relocate to?": "Bengaluru"
   "are you based in bengaluru?": "Yes"
-  "apply to shuru 3/4 pages additional questions how many years of work experience do you have with python (programming language)?* 1/20 1 of 20 characters yoe in one or more agent frameworks such as langgraph, langchain, semantic kernel, llamaindex, autogen, crewai, or equivalent ?* invalid input 140/20 140 of 20 characters yoe in building production ai agent applications ?* invalid input 140/20 140 of 20 characters current ctc (fixed) ?* 1/20 1 of 20 characters expected ctc (fixed) ?* 1/20 1 of 2": "Python: 2 years | Agent frameworks (LangGraph/LangChain): 2 years | Production AI agents: 2 years | Current CTC: 4 LPA | Expected CTC: 7 LPA"
   "the location of this job will be delhi. are you okay with this?": "I am not in this location but can relocate"
   "how many years of experience do you have in design, develop, implement ai -driven solution ?": "2"
   "the location of this job will be pune. are you okay with this?": "I am not in this location but can relocate"
-  "apply to talentgigs 3/4 pages additional questions what is your current ctc ?* 1/20 1 of 20 characters what is your expected ctc ?* 1/20 1 of 20 characters what is your official notice period ?* 1/20 1 of 20 characters can you write complex sql queries using joins, subqueries, window functions, and stored procedures?* yes no this field is required have you developed api automation frameworks using java and rest assured, including request validation, response assertions, authentication, and negat": "retired: multi-question blob split into linked sub-rows"
-  "apply to axionix technologies 3/4 pages additional questions how many years of work experience do you have with node.js?* 1/20 1 of 20 characters how much would you rate yourself in dsa out of 5?* 1/20 1 of 20 characters this job is based out of okhla, delhi onsite for 5 days? are you comfortable with that?* yes no this field is required what is your current ctc in lpa?* 1/20 1 of 20 characters what is your notice period in days?* 1/20 1 of 20 characters back review 0 notifications": "retired: multi-question blob split into linked sub-rows"
   "apply to live connections 3/4 pages additional questions how many years of work experience do you have with python (programming language)?": "2"
   "are your a immediate joiner ?": "Yes"
   "apply to aliando 3/4 pages additional questions how many years of professional experience do you have in ai/ml development?": "2"
@@ -425,7 +421,6 @@ answers:
   "apply to easemytrip.com 3/4 pages additional questions how many years of hands-on professional experience do you have in ai/ml development, including generative ai and large language models (llms)?": "2"
   "have you independently developed and deployed production-ready generative ai applications using openai, claude, gemini, llama or other llms?": "Yes"
   "how many years of work experience do you have with django?": "1"
-  "apply to srs consulting inc 3/4 pages additional questions are you comfortable for face 2 face interview?* yes no this field is required are you currently in hyderabad?* yes no this field is required how many years of work experience do you have with python (programming language)?* 1/20 1 of 20 characters how many years of work experience do you have with django?* 1/20 1 of 20 characters how many years of work experience do you have with docker?* 1/20 1 of 20 characters how many years of work ex": "retired: multi-question blob split into linked sub-rows"
   "what is your current ctc in lpa?": "4"
   "what is your notice period in days?": "0 days"
   "apply to techolution 3/4 pages additional questions how many years of work experience do you have with python (programming language)?": "2"
@@ -644,6 +639,10 @@ answers:
   "have you designed database schemas?": "Yes"
   "would you be willing to attend two rounds of technical interviews, including a face-to-face round?": "Yes"
   "are you ready to work for c2h role?": "Yes"
+  "it is full time opportunity with third party payroll ? are you comfortable with it ?": "Yes"
+  "how many team members have you managed in your role as a team lead (tl)?": "0"
+  "are you confident solving data structures and algorithms problems (arrays, trees, graphs, dynamic programming) in a coding round?": "Yes"
+  "how many years of experience do you have in personally building and deploying agents or multi-agent systems in production?": "2"
   "have you completed your education through regular/full-time mode?": "yes"
   "how many years of experience do you have as agentic ai ?": "2"
   "to proceed with the further steps, please fill out the form.(mandatory):https://forms.gle/5eezfamwmpj2epz29": "Yes -Filled the form"
@@ -661,6 +660,25 @@ answers:
   "how many years of experience do you have in .net?": "0"
   "experience in angular or react ?": "3"
   "how many years of experience do you have in spring boot?": "0"
+  # Run #882/#883 (#1034, #1036, #1037, #1038, #1040, #1041) — verified against config.yaml + resume-ai-engineer.tex
+  "how much experience do you have in automation engineer?": "2"
+  "how many years of hands-on experience do you have in java + selenium automation?": "0"
+  're:how many years of hands-on experience do you have in java \+ selenium automation\??$': "0"
+  "have you performed data quality checks, data validation, or data anomaly identification?": "yes"
+  "describe one api integration you built end to end: which systems, what language, and how you handled errors.": "At SahioNext (Tulkka), I built an end-to-end Python/FastAPI API integration with Google Gemini APIs, LangGraph workflows, and Redis. To handle errors reliably, I validated structured responses with Pydantic and fallback schemas, mitigated upstream HTTP 429 rate limits using a Redis-backed semantic cache and async token-bucket rate limiter, and added automatic retries and timeout guards."
+  're:describe one api integration you built end to end': "At SahioNext (Tulkka), I built an end-to-end Python/FastAPI API integration with Google Gemini APIs, LangGraph workflows, and Redis. To handle errors reliably, I validated structured responses with Pydantic and fallback schemas, mitigated upstream HTTP 429 rate limits using a Redis-backed semantic cache and async token-bucket rate limiter, and added automatic retries and timeout guards."
+  "do you have experience working on financial data specifically with investment banking, stock market, financial market or capital market?": "No"
+  "do you have experience handling large volumes of data?": "Yes — indexed and queried 10,000+ vector chunks in Qdrant/pgvector with HNSW and hybrid search, and built asynchronous Redis-queued pipelines for batch document processing and PostgreSQL query optimization."
+  # User-confirmed & resume-grounded (#1033, #1035, #1039, #1043, #1044, #1045)
+  "how much of your testing is automated today?": "Between 25-60%"
+  "are you currently working in an ai engineer, agentic ai engineer, ai/ml engineer or ai-first role where 70% of your time is spent on coding?": "1-2"
+  "do you have any kind of disability?": "I don’t have a disability"
+  "have you owned at least one non-trivial system end-to-end (design → build → production)? (yes/no)": "Yes"
+  're:owned at least one non-trivial system end-to-end': "Yes"
+  "how many years of experience do you have building and running production software? (looking for 7+)": "No"
+  're:building and running production software\?\s*\(looking for 7\+\)': "No"
+  "in 2-3 sentences, describe a time you fixed a complex issue in a codebase or tech stack you didn’t know well. how did you approach it, and did you use any ai-assisted tools?": "When troubleshooting intermittent WebSocket disconnects and upstream HTTP 429 spikes in an unfamiliar speech-evaluation pipeline at SahioNext, I systematically traced request metrics and client reconnection logs to isolate unbuffered chunk drops and duplicate concurrent calls. I stabilized the flow with client-side ArrayBuffer buffering, automatic reconnection handshakes, and a Redis-backed rate limiter and semantic cache. I used AI-assisted coding tools for quick syntax lookups and test scaffolding, while owning the profiling and root-cause architecture deterministically."
+  're:fixed a complex issue in a codebase or tech stack you didn.t know well': "When troubleshooting intermittent WebSocket disconnects and upstream HTTP 429 spikes in an unfamiliar speech-evaluation pipeline at SahioNext, I systematically traced request metrics and client reconnection logs to isolate unbuffered chunk drops and duplicate concurrent calls. I stabilized the flow with client-side ArrayBuffer buffering, automatic reconnection handshakes, and a Redis-backed rate limiter and semantic cache. I used AI-assisted coding tools for quick syntax lookups and test scaffolding, while owning the profiling and root-cause architecture deterministically."
   # Notice Period & Availability — already exited (LWD was 30/04/2026), so
   # "serving notice" is No and the join window is immediate.
   serving notice: "No"
@@ -1011,7 +1029,7 @@ answers:
   "re:robot programming in fanuc or abb|robot programming": "None"
 
   # Run 805 / Questions #707-#718 trained 2026-11-19
-  "re:experience.*(?:playwright|cypress|selenium|appium)": "3"
+  "re:experience.*(?:playwright|cypress)": "3"
   "re:developed and deployed a complete web application from scratch": "Yes"
   "re:comfortable working full-time from our bengaluru office": "Yes"
   "re:designed and owned distributed backend systems in production": "Yes"
@@ -1330,6 +1348,12 @@ experience:
     language models: 2
     ai engineer: 2
     rag: 2
+    retrieval augmented generation: 2
+    retrieval-augmented generation: 2
+    multi-agent systems: 2
+    multi agent systems: 2
+    agents: 2
+    data analyst: 1
     mlops: 0
     prompt engineering: 2
     vector database: 2
@@ -1725,6 +1749,8 @@ profiles:
         "strong hands-on experience in selenium",
         "strong in kubernetes", "mandatory knowledge of kubernetes",
         "backend: c#, .net core", "strong programming skills in java",
+        "strong expertise in java and spring boot",
+        "openlink endur", "temenos t24", "reltio mdm", "informatica mdm", "tibco ebx",
         "cloud infrastructure & virtualization engineer",
         "years of experience in the water industry", "years of water industry experience",
         "prefers women", "women diversity", "women-only", "women only", "female only", "female diversity", "diversity drive"
@@ -1793,6 +1819,11 @@ profiles:
       're:^have you worked in fintech, banking, payments, financial services, or saas product environments\??$': "Yes"
       're:^how many years of non-internship work experience do you have\? \(only whole numbers allowed\)$': "3"
       're:^this is a test engineering role\. the interview and daily job require writing javascript or react code to build test automation frameworks and scripts\. are you comfortable with a testing project\s*\??$': "Yes"
+      "please select your total years of professional experience:*": "3 years"
+      "are you comfortable working from office 5 days a week in bellandur?": "Yes"
+      "how many years of hands-on experience do you have with reltio mdm, informatica mdm (business 360/idmc), or tibco ebx?": "0"
+      "how many years of information technology experience do you currently have?": "3"
+      "how many years of hands-on experience do you have in api automation using rest assured and postman?": "0"
 
   # =========================================================================
   # ACCOUNT 1 (primary) — AI / Python Engineer.

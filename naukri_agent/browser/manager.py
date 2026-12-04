@@ -22,6 +22,7 @@ Design decisions:
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from playwright.async_api import (
     Browser,
@@ -190,11 +191,14 @@ class BrowserManager:
         config: BrowserConfig,
         repo: Repository | None = None,
         session_key: str = SESSION_KEY,
+        *,
+        clean_identity: bool = False,
     ) -> None:
         self.config = config
         self.repo = repo
         # One storage-state row per Naukri account.
         self.session_key = session_key or SESSION_KEY
+        self.clean_identity = clean_identity
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
@@ -258,29 +262,35 @@ class BrowserManager:
             # A restored session is trusted until something proves otherwise.
             self._session_trusted = self._restored_session
 
-        self._context = await self._browser.new_context(
-            viewport={
+        context_kwargs: dict[str, Any] = {
+            "viewport": {
                 "width": self.config.viewport_width,
                 "height": self.config.viewport_height,
             },
-            user_agent=self.config.user_agent or DEFAULT_UA,
-            extra_http_headers=EXTRA_HTTP_HEADERS,
-            locale=self.config.locale,
-            timezone_id=self.config.timezone,
-            storage_state=storage_state,  # type: ignore[arg-type]
-            java_script_enabled=True,
-            ignore_https_errors=False,
-            permissions=[],
-        )
+            "locale": self.config.locale,
+            "timezone_id": self.config.timezone,
+            "storage_state": storage_state,  # type: ignore[arg-type]
+            "java_script_enabled": True,
+            "ignore_https_errors": False,
+            "permissions": [],
+        }
+        if not self.clean_identity:
+            context_kwargs["user_agent"] = self.config.user_agent or DEFAULT_UA
+            context_kwargs["extra_http_headers"] = EXTRA_HTTP_HEADERS
+        elif self.config.user_agent:
+            context_kwargs["user_agent"] = self.config.user_agent
+
+        self._context = await self._browser.new_context(**context_kwargs)
         self._context.set_default_timeout(self.config.default_timeout_ms)
         self._context.set_default_navigation_timeout(self.config.navigation_timeout_ms)
         self._context._headed = not self.config.headless
-        stealth_script = STEALTH_SCRIPT if self._real_chrome else (
-            STEALTH_WEBDRIVER_CLAUSE + STEALTH_SCRIPT
-        )
-        await self._context.add_init_script(stealth_script)
+        if not self.clean_identity:
+            stealth_script = STEALTH_SCRIPT if self._real_chrome else (
+                STEALTH_WEBDRIVER_CLAUSE + STEALTH_SCRIPT
+            )
+            await self._context.add_init_script(stealth_script)
 
-        if self.config.block_resources:
+        if self.config.block_resources and not self.clean_identity:
             await self._context.route("**/*", self._route_filter)
 
         log.info(
@@ -427,7 +437,38 @@ class BrowserManager:
         except Exception as exc:
             log.warning("browser.session_save_failed", error=str(exc))
 
-    async def invalidate_session(self) -> None:
+    async def invalidate_session(self, domains: tuple[str, ...] | None = None) -> None:
+        if domains:
+            norm_domains = tuple(d.lstrip(".").lower() for d in domains)
+
+            def _matches(host: str) -> bool:
+                h = host.lstrip(".").lower()
+                return any(h == d or h.endswith("." + d) for d in norm_domains)
+
+            if self.repo is not None:
+                saved = await self.repo.load_session(self.session_key)
+                if saved:
+                    cookies = [c for c in saved.get("cookies", []) if not _matches(str(c.get("domain", "")))]
+                    origins = [
+                        o for o in saved.get("origins", [])
+                        if not _matches(urlsplit(str(o.get("origin", ""))).hostname or "")
+                    ]
+                    if cookies or origins:
+                        await self.repo.save_session(self.session_key, {"cookies": cookies, "origins": origins})
+                    else:
+                        await self.repo.clear_session(self.session_key)
+            if self._context is not None:
+                for d in norm_domains:
+                    for pat in (d, f".{d}"):
+                        try:
+                            await self._context.clear_cookies(domain=pat)
+                        except Exception:
+                            pass
+            self._restored_session = False
+            self._session_trusted = False
+            log.info("browser.session_invalidated", key=self.session_key, domains=list(norm_domains))
+            return
+
         if self.repo is not None:
             await self.repo.clear_session(self.session_key)
         self._restored_session = False

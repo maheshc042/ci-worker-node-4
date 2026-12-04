@@ -3,8 +3,8 @@ Wellfound (AngelList) Platform Implementation.
 """
 from __future__ import annotations
 import asyncio
-
 import re
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -351,28 +351,43 @@ class WellfoundPlatform(BaseJobPlatform):
         Avoids checking footer recruiter links which say 'Log in' even when logged in.
         """
         pages_to_check = list(reversed(self.page.context.pages))
+        logged_out_markers = (
+            "input#user_email",
+            "a[href*='/login']",
+            "a:has-text('Log In')",
+            "button:has-text('Sign up')",
+            "a[href*='/signup']",
+        )
+        candidate_pages_without_login: list[Page] = []
         for p in pages_to_check:
             url_low = p.url.lower()
             if "wellfound.com" not in url_low:
                 continue
 
-            # If this page has active login form fields, it's not authenticated yet
-            try:
-                if await p.locator("input#user_email").first.is_visible():
-                    continue
-            except Exception:
-                pass
+            # If this page shows login/signup controls, this view is not authenticated.
+            has_login_prompt = False
+            for out_sel in logged_out_markers:
+                try:
+                    if await p.locator(out_sel).first.is_visible():
+                        has_login_prompt = True
+                        break
+                except Exception:
+                    pass
+            if has_login_prompt:
+                continue
+            candidate_pages_without_login.append(p)
 
-            # Check positive logged-in candidate indicators
+            # Check positive logged-in candidate indicators (avoid overly broad
+            # a[href*='/candidate'] which matches public /candidates/overview links).
             for logged_in_sel in (
                 "a[href*='/messages']",
-                "button[aria-label*='user' i]",
+                "button[aria-label*='user menu' i]",
                 "button[aria-label*='User Menu' i]",
                 "button[data-test*='UserMenu']",
                 "button[data-test*='user-menu']",
                 "div[data-test*='UserAvatar']",
                 "a[href*='/profile/edit']",
-                "a[href*='/candidate']",
+                "a[href*='/candidate/']",
                 "a[href*='/jobs/applied']",
                 "header img[alt*='avatar' i]",
                 "nav img[alt*='avatar' i]",
@@ -387,17 +402,21 @@ class WellfoundPlatform(BaseJobPlatform):
                 except Exception:
                     pass
 
-        # Check cookies for verified user session
+        # Check cookies for verified, unexpired user session on a non-login page
         try:
+            now = time.time()
             cookies = await self.page.context.cookies()
-            cookie_names = {
-                c.get("name") for c in cookies
-                if "wellfound" in c.get("domain", "") or "angellist" in c.get("domain", "")
+            auth_cookie_names = {"_al_u", "_al_s", "user_id", "remember_user_token"}
+            valid_cookie_names = {
+                c.get("name")
+                for c in cookies
+                if ("wellfound" in c.get("domain", "") or "angellist" in c.get("domain", ""))
+                and bool(c.get("value"))
+                and (c.get("expires") in (None, -1) or float(c["expires"]) > now)
             }
-            auth_cookies = {"_al_u", "_al_s", "user_id", "remember_user_token", "ajs_user_id"}
-            if auth_cookies.intersection(cookie_names):
-                for p in pages_to_check:
-                    if "wellfound.com" in p.url and "login" not in p.url.lower() and "signup" not in p.url.lower():
+            if auth_cookie_names.intersection(valid_cookie_names):
+                for p in candidate_pages_without_login:
+                    if "login" not in p.url.lower() and "signup" not in p.url.lower():
                         self.page = p
                         return True
         except Exception:

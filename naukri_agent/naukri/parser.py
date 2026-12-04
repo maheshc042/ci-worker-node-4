@@ -62,7 +62,7 @@ def parse_experience(text: str) -> tuple[float | None, float | None]:
     return None, None
 
 
-_EXP_CONTEXT_RE = re.compile(r"experien\w*|\bexp\b|\byrs\b|\byear\b", re.IGNORECASE)
+_EXP_CONTEXT_RE = re.compile(r"experien\w*|\bexp\b|\byrs?\b|\byears?\b", re.IGNORECASE)
 
 _FRAMEWORK_MASK_RE = re.compile(
     r"\b(?:react(?:\.js)?|angular|vue(?:\.js)?|node(?:\.js)?|python|java|jdk|dotnet|\.net|windows|ubuntu|ios|android|es|ecmascript)\s*(?:v(?:ersion)?)?\s*\d+(?:\.\d+)?(?:\+|\s*/\s*\d+)?\b",
@@ -77,12 +77,17 @@ _EXP_SPAN_RE = re.compile(
 )
 
 _EXP_SPAN_RE_ALT = re.compile(
-    r"(?:years?|yrs?|yoe)\s*(?:of)?\s*(?:experience|exp)?\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)",
+    r"(?:(?:years?|yrs?|yoe)\s*(?:of)?\s*(?:experience|exp)?\s*[:\-]?|\b(?:exp|experience)\s*(?:of|required|is)?\s*[:\-]\s*)(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)",
     re.IGNORECASE,
 )
 
 _EXP_PLUS_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*\+\s*(?:years?|yrs?|yoe)\b",
+    re.IGNORECASE,
+)
+
+_EXP_ABOVE_RE = re.compile(
+    r"\b(?:above|over|more\s+than)\s+(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?|yoe)\b",
     re.IGNORECASE,
 )
 
@@ -121,29 +126,39 @@ def extract_jd_experience(text: str) -> tuple[float | None, float | None]:
             if d1 < d2 and d2 <= 9:
                 return float(d1), float(d2)
 
-        # 1. Range: 3-7 years, 2 to 5 yrs
-        span = _EXP_SPAN_RE.search(cleaned) or _EXP_SPAN_RE_ALT.search(cleaned)
-        if span:
-            lo, hi = float(span.group(1)), float(span.group(2))
-            if lo <= 30 and hi <= 30 and not (lo == hi and lo >= 10):
-                return lo, hi
-            continue
+        # Pick the earliest valid experience expression on the line so a
+        # headline requirement like "Experience: 4+ Years ... 3-5 years..."
+        # is not overridden by a later secondary bullet.
+        candidates: list[tuple[int, int, float, float | None]] = []
 
-        # 2. Plus band: 5+ years
-        plus = _EXP_PLUS_RE.search(cleaned)
-        if plus:
-            val = float(plus.group(1))
-            if val <= 30:
-                return val, None
-            continue
+        for rgx in (_EXP_SPAN_RE, _EXP_SPAN_RE_ALT):
+            for m in rgx.finditer(cleaned):
+                lo, hi = float(m.group(1)), float(m.group(2))
+                if lo <= 30 and hi <= 30 and not (lo == hi and lo >= 10):
+                    candidates.append((m.start(), 0, lo, hi))
+                    break
 
-        # 3. Single: 3 years of experience
-        single = _EXP_SINGLE_RE.search(cleaned)
-        if single:
-            val = float(single.group(1))
+        for m in _EXP_ABOVE_RE.finditer(cleaned):
+            val = float(m.group(1))
             if val <= 30:
-                return val, val
-            continue
+                candidates.append((m.start(), 0, val, None))
+                break
+
+        for m in _EXP_PLUS_RE.finditer(cleaned):
+            val = float(m.group(1))
+            if val <= 30:
+                candidates.append((m.start(), 1, val, None))
+                break
+
+        for m in _EXP_SINGLE_RE.finditer(cleaned):
+            val = float(m.group(1))
+            if val <= 30:
+                candidates.append((m.start(), 2, val, val))
+                break
+
+        if candidates:
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            return candidates[0][2], candidates[0][3]
     return None, None
 
 

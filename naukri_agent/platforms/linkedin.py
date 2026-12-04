@@ -756,6 +756,23 @@ class LinkedInPlatform(BaseJobPlatform):
         r"^(?:Apply\s+to\s+.{1,80}?\s+\d+\s*/\s*\d+\s*pages?\s*)?(?:Additional\s+Questions\s*)?",
         re.IGNORECASE,
     )
+    _SELECT_OPTION_BLEED_RE = re.compile(
+        r"^\*?\s*Select\s+an\s+option\s+(?:Yes\s+No|(?:Less\s+than\s+)?\d+\s+Days(?:\s+(?:Less\s+than\s+)?\d+\s+Days)*)\s*",
+        re.IGNORECASE,
+    )
+    _SIBLING_CONDITIONAL_BLEED_RE = re.compile(
+        r"^.*(?:\*\s*This\s+field\s+is\s+required|please\s+(?:provide\s+)?specify\s*[:)]*\s*\*?|please\s+mention[^?*]{0,80}?:\s*\*?)\s+(?=(?:do\s+you|are\s+you|have\s+you|what\s+is|what\s+are|how\s+many|how\s+much|would\s+you|will\s+you|can\s+you)\b)",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _clean_question_text(cls, raw: str) -> str:
+        text = cls._BLOCKED_COUNTER_DEBRIS_RE.sub("", raw or "")
+        text = cls._BLOCKED_PAGE_HEADER_RE.sub("", text).strip()
+        text = cls._SELECT_OPTION_BLEED_RE.sub("", text).strip()
+        text = cls._SIBLING_CONDITIONAL_BLEED_RE.sub("", text).strip()
+        text = cls._BLOCKED_LEADING_DEBRIS_RE.sub("", text).strip()
+        return text
 
     @staticmethod
     async def _extract_blocked_questions(modal, form_text: str) -> list[dict]:
@@ -814,10 +831,8 @@ class LinkedInPlatform(BaseJobPlatform):
                     continue
                 if any(rx.search(chunk) for rx in LinkedInPlatform._BLOCKED_BOILERPLATE_RES):
                     continue
-                core = LinkedInPlatform._BLOCKED_LEADING_DEBRIS_RE.sub("", chunk).strip()
-                invalid_text_input = bool(re.match(r"^\*?\s*Invalid input\b", core, re.I))
-                core = LinkedInPlatform._BLOCKED_COUNTER_DEBRIS_RE.sub("", core).strip()
-                core = LinkedInPlatform._BLOCKED_PAGE_HEADER_RE.sub("", core).strip()
+                core = LinkedInPlatform._clean_question_text(chunk)
+                invalid_text_input = bool(re.match(r"^\*?\s*Invalid input\b", chunk, re.I))
                 if len(core) < 20 or any(
                     rx.search(core) for rx in LinkedInPlatform._BLOCKED_BOILERPLATE_RES
                 ):
@@ -2059,9 +2074,8 @@ class LinkedInPlatform(BaseJobPlatform):
         return None
 
     def _resolve_screening(self, question: ScreeningQuestion, *, job_id: str = "") -> ResolvedAnswer | None:
-        cleaned = self._BLOCKED_PAGE_HEADER_RE.sub(
-            "", self._BLOCKED_COUNTER_DEBRIS_RE.sub("", question.text)
-        ).strip()
+        raw_text = question.text.strip()
+        cleaned = self._clean_question_text(question.text)
         if cleaned and cleaned != question.text:
             question = ScreeningQuestion(cleaned, question.kind, question.options, question.required)
         answer = self.answers.resolve(question, job_id=job_id) if job_id else self.answers.resolve(question)
@@ -2072,6 +2086,11 @@ class LinkedInPlatform(BaseJobPlatform):
                 "intent:willingness_affirmative", "intent:willingness_location_fallback",
             }
         ):
+            if (
+                "?" not in raw_text
+                and re.fullmatch(r"(?:yes|no)?\s*[–\-:/]\s*[\w\s/&+.-]{1,30}", raw_text, re.I)
+            ):
+                return None
             item = {"text": question.text, "kind": question.kind, "options": list(question.options or [])}
             if item not in self._screening_review:
                 self._screening_review.append(item)
@@ -2534,7 +2553,8 @@ class LinkedInPlatform(BaseJobPlatform):
                     if role == "checkbox"
                     else await cb.is_checked()
                 )
-                lookup_text = fs_legend if (cb_label_low in ("yes", "") and fs_legend) else cb_label
+                is_option_stub = bool(re.match(r"^(?:yes|no)(?:\s*[–\-:/]\s*.+)?$", cb_label_low))
+                lookup_text = fs_legend if (fs_legend and (not cb_label_low or is_option_stub)) else cb_label
 
                 async def _check_cb_target(target_cb: Locator) -> None:
                     if role == "checkbox":

@@ -1,0 +1,144 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+from naukri_agent.browser.manager import BrowserManager
+from naukri_agent.config import BrowserConfig
+from naukri_agent.platforms.cutshort import CutshortPlatform
+from naukri_agent.platforms.wellfound import WellfoundPlatform
+
+
+class TestPlatformSessionAuth(unittest.IsolatedAsyncioTestCase):
+    async def test_wellfound_is_authenticated_rejects_guest_page_with_candidate_marketing_link(self):
+        plat = object.__new__(WellfoundPlatform)
+        page = MagicMock()
+        page.url = "https://wellfound.com/jobs"
+
+        def _locator(sel: str):
+            loc = MagicMock()
+            first = MagicMock()
+            # Public /jobs shows Log In + Sign up AND public /candidates/overview link matching a[href*='/candidate']
+            visible = sel in {
+                "a[href*='/login']",
+                "a:has-text('Log In')",
+                "button:has-text('Sign up')",
+                "a[href*='/candidate']",
+            }
+            first.is_visible = AsyncMock(return_value=visible)
+            loc.first = first
+            return loc
+
+        page.locator = MagicMock(side_effect=_locator)
+        ctx = MagicMock()
+        ctx.pages = [page]
+        ctx.cookies = AsyncMock(
+            return_value=[{"name": "ajs_user_id", "domain": ".wellfound.com", "value": "anon", "expires": -1}]
+        )
+        page.context = ctx
+        plat.page = page
+
+        self.assertFalse(await plat._is_authenticated())
+
+    async def test_cutshort_ensure_logged_in_fails_fast_when_headless(self):
+        plat = object.__new__(CutshortPlatform)
+        plat.config = SimpleNamespace(browser=BrowserConfig(headless=True))
+        page = MagicMock()
+        page.url = "https://cutshort.io/?redirect_url=%2Fprofile%2Frecommended-jobs"
+        page.goto = AsyncMock()
+        loc = MagicMock()
+        loc.first = MagicMock()
+        loc.first.is_visible = AsyncMock(return_value=True)
+        loc.count = AsyncMock(return_value=1)
+        page.locator = MagicMock(return_value=loc)
+        plat.page = page
+
+        self.assertFalse(await plat.ensure_logged_in())
+
+    async def test_invalidate_session_domains_preserves_other_platforms(self):
+        repo = MagicMock()
+        repo.load_session = AsyncMock(
+            return_value={
+                "cookies": [
+                    {"name": "nauk_at", "domain": ".naukri.com", "value": "x"},
+                    {"name": "sessionid", "domain": "www.instahyre.com", "value": "y"},
+                    {"name": "cutshort_authentication", "domain": "cutshort.io", "value": "z"},
+                ],
+                "origins": [
+                    {"origin": "https://www.naukri.com", "localStorage": []},
+                    {"origin": "https://cutshort.io", "localStorage": []},
+                ],
+            }
+        )
+        repo.save_session = AsyncMock()
+        repo.clear_session = AsyncMock()
+
+        mgr = BrowserManager(BrowserConfig(), repo, session_key="naukri:session:primary")
+        mgr._context = MagicMock()
+        mgr._context.clear_cookies = AsyncMock()
+
+        await mgr.invalidate_session(domains=("naukri.com",))
+
+        repo.clear_session.assert_not_called()
+        repo.save_session.assert_awaited_once()
+        _, saved_state = repo.save_session.call_args.args
+        saved_domains = [c["domain"] for c in saved_state["cookies"]]
+        self.assertEqual(saved_domains, ["www.instahyre.com", "cutshort.io"])
+        self.assertEqual([o["origin"] for o in saved_state["origins"]], ["https://cutshort.io"])
+
+    def test_linkedin_clean_question_text_and_stub_quarantine(self):
+        from naukri_agent.core.answers import AnswerEngine
+        from naukri_agent.core.models import ScreeningQuestion
+        from naukri_agent.platforms.linkedin import LinkedInPlatform
+
+        cases = [
+            (
+                "* Select an option Yes No Are you willing to work in shifts (Including Night Shifts) ?",
+                "Are you willing to work in shifts (Including Night Shifts) ?",
+            ),
+            (
+                "* Select an option Less than 15 Days 15 Days 30 Days 45 Days 60 Days 90 Days What is your current salary?",
+                "What is your current salary?",
+            ),
+            (
+                "If 'Yes' then please mention the date :* What is your notice period?",
+                "What is your notice period?",
+            ),
+            (
+                "(If yes please provide specify)* Have you passed through any ailment. If yes Please specify :* Do you have a Valid Indian Passport ?",
+                "Do you have a Valid Indian Passport ?",
+            ),
+            (
+                "Have you Worked with exlservice.com before : * This field is required Have you ever been convicted for any criminal offence ?",
+                "Have you ever been convicted for any criminal offence ?",
+            ),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(LinkedInPlatform._clean_question_text(raw), expected)
+
+        plat = object.__new__(LinkedInPlatform)
+        plat.answers = AnswerEngine([], profile_answers={"current ctc": "4"})
+        plat._screening_review = []
+        self.assertIsNone(plat._resolve_screening(ScreeningQuestion("Yes – AWS", "radio", [])))
+        self.assertEqual(plat._screening_review, [])
+
+    async def test_clean_identity_omits_spoofed_ua_headers_and_stealth(self):
+        from unittest.mock import patch
+
+        ctx = MagicMock(
+            add_init_script=AsyncMock(),
+            route=AsyncMock(),
+        )
+        fake_browser = MagicMock(new_context=AsyncMock(return_value=ctx))
+        fake_chromium = MagicMock(launch=AsyncMock(return_value=fake_browser))
+        fake_pw = MagicMock(chromium=fake_chromium)
+        fake_cm = MagicMock(start=AsyncMock(return_value=fake_pw))
+
+        bm = BrowserManager(BrowserConfig(headless=False, block_resources=["image"]), clean_identity=True)
+        with patch("naukri_agent.browser.manager.async_playwright", return_value=fake_cm):
+            await bm.start()
+
+        ctx_kwargs = fake_browser.new_context.await_args.kwargs
+        self.assertNotIn("user_agent", ctx_kwargs)
+        self.assertNotIn("extra_http_headers", ctx_kwargs)
+        ctx.add_init_script.assert_not_awaited()
+        ctx.route.assert_not_awaited()

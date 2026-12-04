@@ -284,12 +284,22 @@ class FilterEngine:
         """
         rules = self.rules
         if job.min_experience is None and job.max_experience is None and job.title:
+            m_title_above = re.search(
+                r"\b(?:above|over|more\s+than)\s+(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?|yoe|y\b)",
+                job.title,
+                re.IGNORECASE,
+            )
             m_title_exp = re.search(
                 r"(?<![.\d])(\d+(?:\.\d+)?)\s*(?:-|–|—|to|\+)\s*(\d+(?:\.\d+)?)?\s*\)?\s*(?:years?|yrs?|yoe|y\b)",
                 job.title,
                 re.IGNORECASE,
             )
-            if m_title_exp:
+            if m_title_above:
+                val = float(m_title_above.group(1))
+                if val <= 30:
+                    job.min_experience = val
+                    job.max_experience = None
+            elif m_title_exp:
                 lo = float(m_title_exp.group(1))
                 hi = float(m_title_exp.group(2)) if m_title_exp.group(2) else (lo + 5.0 if "+" in m_title_exp.group(0) else lo)
                 if lo <= 30 and hi <= 30:

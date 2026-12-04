@@ -54,6 +54,51 @@ class TestJdExperienceExtractorHardening(unittest.TestCase):
             (5.0, None),
         )
 
+    def test_run885_missed_experience_formats(self):
+        """Regression tests for Run #885 JDs that slipped past experience filters."""
+        # Wenger & Watson: "Exp - 8-12" without trailing 'years'
+        self.assertEqual(
+            extract_jd_experience(
+                "Key Responsibilities :- Locations - Bangalore, Pune Exp - 8-12 Notice Period - Immediate"
+            ),
+            (8.0, 12.0),
+        )
+        # Mitigata: plural "Years" on a single-line header without the word 'experience'
+        self.assertEqual(
+            extract_jd_experience(
+                "We're Hiring | Backend Software Engineer | Location: Bengaluru | Full-Time | 7+ Years"
+            ),
+            (7.0, None),
+        )
+        # Innova ESI: headline "Experience : 4+ Years" before secondary "3-5 years" bullet
+        self.assertEqual(
+            extract_jd_experience(
+                "Role: Test Automation Engineer Experience : 4+ Years Location: PAN India. Must-Have Skills 3–5 years of hands-on test automation experience"
+            ),
+            (4.0, None),
+        )
+        # IT OPENDOORS: "Above 5 years" phrasing
+        self.assertEqual(
+            extract_jd_experience("Azure Data Engineer Above 5 years required"),
+            (5.0, None),
+        )
+
+    def test_title_above_years_rejected_by_filter_engine(self):
+        from naukri_agent.config import FilterRules
+        from naukri_agent.core.filters import FilterEngine
+        from naukri_agent.core.models import SkipReason
+
+        engine = FilterEngine(FilterRules(experience={"min_years": 0, "max_years": 3.5}))
+        job = Job(
+            job_id="linkedin-4497104769",
+            title="Azure Data Engineer Above 5 years",
+            company="IT OPENDOORS LLC",
+            url="https://www.linkedin.com/jobs/view/4497104769/",
+        )
+        decision = engine.evaluate_card(job)
+        self.assertFalse(decision.passed)
+        self.assertEqual(decision.reason, SkipReason.FILTER_EXPERIENCE)
+
 
 class TestApplyEngineOutlierGuard(unittest.IsolatedAsyncioTestCase):
     async def test_enrich_ignores_absurd_jd_experience_outlier(self):

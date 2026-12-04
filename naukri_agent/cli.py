@@ -320,9 +320,13 @@ def login(
             if target.key == "primary":
                 selected_platforms.extend(["cutshort", "wellfound", "linkedin", "instahyre"])
 
+        clean_login = platform.lower() in {"cutshort", "wellfound", "instahyre"}
         try:
             async with BrowserManager(
-                browser_config, repo, session_key=target.session_key
+                browser_config,
+                repo,
+                session_key=target.session_key,
+                clean_identity=clean_login,
             ) as browser:
                 page = await browser.new_page()
 
@@ -347,17 +351,40 @@ def login(
                             "div.user-avatar",
                             "button:has-text('Logout')",
                             "div:has-text('Matches')",
-                            "div:has-text('Find jobs')",
                         ]
-                        if await first_visible(page, auth_sel, timeout_ms=3000):
+                        login_markers = [
+                            "text=Candidate login",
+                            "a[href*='/login']",
+                            "button:has-text('Sign in with Google')",
+                            "button:has-text('Login')",
+                        ]
+                        already_cutshort = (
+                            "redirect_url=" not in (page.url or "").lower()
+                            and not await first_visible(page, login_markers, timeout_ms=1000)
+                            and await first_visible(page, auth_sel, timeout_ms=3000)
+                        )
+                        if already_cutshort:
                             console.print("[green]✓ Cutshort session already active![/green]")
                         else:
                             console.print("[yellow]Please log in to Cutshort (Google SSO, OTP, or email) in the open browser...[/yellow]")
                             console.print("[dim]Waiting up to 120 seconds for login confirmation...[/dim]")
-                            try:
-                                await page.wait_for_selector(", ".join(auth_sel), timeout=120000)
-                                console.print("[green]✓ Cutshort login detected![/green]")
-                            except Exception:
+                            import time
+                            deadline = time.time() + 120
+                            logged_in = False
+                            while time.time() < deadline:
+                                try:
+                                    if (
+                                        "redirect_url=" not in (page.url or "").lower()
+                                        and not await first_visible(page, login_markers, timeout_ms=500)
+                                        and await first_visible(page, auth_sel, timeout_ms=1000)
+                                    ):
+                                        console.print("[green]✓ Cutshort login detected![/green]")
+                                        logged_in = True
+                                        break
+                                except Exception:
+                                    pass
+                                await asyncio.sleep(1)
+                            if not logged_in:
                                 console.print("[red]✗ Cutshort login timed out (120s).[/red]")
                                 continue
 
@@ -366,27 +393,26 @@ def login(
                         console.print("[green]✓ Cutshort session persisted to Postgres and resumed![/green]")
 
                     elif p == "wellfound":
+                        from .platforms.wellfound import WellfoundPlatform
+                        from .core.run_policy import RunPolicy
+
+                        wf = WellfoundPlatform(page, target, artifacts, RunPolicy(dry_run=True), config=config)
                         await page.goto("https://wellfound.com/jobs", wait_until="domcontentloaded")
                         await human_pause(2000, 3000)
 
-                        auth_sel = [
-                            "button[aria-label='User Menu']",
-                            "a[href*='/profile']",
-                            "text=Applied",
-                            "div[data-test='JobCard']",
-                            "button:has-text('Discover')",
-                        ]
-                        if await first_visible(page, auth_sel, timeout_ms=3000):
+                        if await wf._is_authenticated():
                             console.print("[green]✓ Wellfound session already active![/green]")
                         else:
-                            console.print("[yellow]Please solve Cloudflare Turnstile / log in to Wellfound in the open browser...[/yellow]")
-                            console.print("[dim]Waiting up to 120 seconds for login confirmation...[/dim]")
+                            await page.goto("https://wellfound.com/login", wait_until="domcontentloaded")
+                            await human_pause(1000, 2000)
+                            console.print("[yellow]Please log in to Wellfound (OTP, Google, or email) in the open browser...[/yellow]")
+                            console.print("[dim]Waiting up to 180 seconds for login confirmation...[/dim]")
                             import time
-                            deadline = time.time() + 120
+                            deadline = time.time() + 180
                             logged_in = False
                             while time.time() < deadline:
                                 try:
-                                    if await first_visible(page, auth_sel, timeout_ms=1500):
+                                    if await wf._is_authenticated():
                                         console.print("[green]✓ Wellfound login detected![/green]")
                                         logged_in = True
                                         break

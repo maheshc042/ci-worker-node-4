@@ -168,7 +168,7 @@ class NaukriAuth:
                     log.info("auth.session_reused")
                     return page
                 log.info("auth.session_expired")
-                await self.browser.invalidate_session()
+                await self.browser.invalidate_session(domains=("naukri.com",))
             except Exception as exc:
                 log.warning("auth.session_check_failed", error=str(exc))
 
@@ -183,7 +183,7 @@ class NaukriAuth:
     async def reauthenticate(self, page: Page) -> None:
         """Called when a mid-run action detects a logged-out state."""
         log.warning("auth.reauthenticating")
-        await self.browser.invalidate_session()
+        await self.browser.invalidate_session(domains=("naukri.com",))
         await retry_async(
             lambda: self._submit_login(page),
             attempts=2,
