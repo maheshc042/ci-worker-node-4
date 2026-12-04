@@ -761,7 +761,7 @@ class LinkedInPlatform(BaseJobPlatform):
         re.IGNORECASE,
     )
     _SIBLING_CONDITIONAL_BLEED_RE = re.compile(
-        r"^.*(?:\*\s*This\s+field\s+is\s+required|please\s+(?:provide\s+)?specify\s*[:)]*\s*\*?|please\s+mention[^?*]{0,80}?:\s*\*?)\s+(?=(?:do\s+you|are\s+you|have\s+you|what\s+is|what\s+are|how\s+many|how\s+much|would\s+you|will\s+you|can\s+you)\b)",
+        r"^.*(?:(?:\*\s*)?This\s+field\s+is\s+required|please\s+(?:provide\s+)?specify\s*[:)]*\s*\*?|please\s+mention[^?*]{0,80}?:\s*\*?)\s+(?=(?:do\s+you|are\s+you|have\s+you|what\s+is|what\s+are|how\s+many|how\s+much|would\s+you|will\s+you|can\s+you)\b)",
         re.IGNORECASE,
     )
 
@@ -821,7 +821,10 @@ class LinkedInPlatform(BaseJobPlatform):
             )
             chunks = [
                 c.strip()
-                for c in re.split(r"(?<=\?)\s*|\n+", cleaned_form)
+                for c in re.split(
+                    r"(?<=\?)\s*|(?<=\*)\s+(?=(?:What|How|Do|Are|Have|Please|Will|Would|Can|Why|When|Where|Which)\b)|\n+",
+                    cleaned_form,
+                )
                 if c and c.strip()
             ]
             for index, chunk in enumerate(chunks):
@@ -850,7 +853,7 @@ class LinkedInPlatform(BaseJobPlatform):
                     core, re.IGNORECASE,
                 )
                 weak_text = re.search(
-                    r"ctc|salary|notice|location|city|email|phone|name\b|company|"
+                    r"ctc|salary|compensation|pay|package|notice|location|city|email|phone|name\b|company|"
                     r"college|degree|percent|cgpa|\bdob\b|birth|passport|visa",
                     core, re.IGNORECASE,
                 )
@@ -2091,6 +2094,12 @@ class LinkedInPlatform(BaseJobPlatform):
                 and re.fullmatch(r"(?:yes|no)?\s*[–\-:/]\s*[\w\s/&+.-]{1,30}", raw_text, re.I)
             ):
                 return None
+            if re.match(
+                r"^(?:work\s+experience|contact\s+info|resume|additional\s+questions)\s+edit\b",
+                raw_text,
+                re.I,
+            ) or (re.search(r"\bedit\b", raw_text, re.I) and "please enter" in raw_text.lower()):
+                return None
             item = {"text": question.text, "kind": question.kind, "options": list(question.options or [])}
             if item not in self._screening_review:
                 self._screening_review.append(item)
@@ -2513,6 +2522,11 @@ class LinkedInPlatform(BaseJobPlatform):
                     if await p.count() > 0:
                         lbl_el = p
                         cb_label = (await safe_text(p)).strip()
+                if not cb_label:
+                    try:
+                        cb_label = (await cb.get_attribute("aria-label") or "").strip()
+                    except Exception:
+                        pass
                 has_visible_lbl = bool(lbl_el and await lbl_el.count() > 0 and await lbl_el.is_visible())
                 if not (await cb.is_visible() or has_visible_lbl):
                     continue
@@ -2538,10 +2552,14 @@ class LinkedInPlatform(BaseJobPlatform):
                 if not fs_legend and cb_label.lower() in {"yes", ""}:
                     try:
                         fs_legend = (await cb.evaluate(
-                            "el => { let node = el; for (let hop = 0; hop < 6 && node; hop++) {"
+                            "el => { let node = el; for (let hop = 0; hop < 4 && node; hop++) {"
+                            " if (node.matches && node.matches(\"form, [role='dialog'], .jobs-easy-apply-modal__content\")) break;"
                             " let sib = node.previousElementSibling;"
                             " while (sib) { const t = (sib.innerText || '').trim().replace(/\\s+/g, ' ');"
-                            " if (t.length > 10 && t.toLowerCase() !== 'this field is required') return t.slice(0, 300); sib = sib.previousElementSibling; }"
+                            " if (t.length > 10 && t.toLowerCase() !== 'this field is required'"
+                            " && !/^(?:work\\s+experience|contact\\s+info|resume|additional\\s+questions)\\s+edit\\b/i.test(t)"
+                            " && !(sib.querySelectorAll && sib.querySelectorAll('input, select, textarea').length > 1))"
+                            " return t.slice(0, 300); sib = sib.previousElementSibling; }"
                             " node = node.parentElement; } return ''; }"
                         ) or "").strip()
                     except Exception:

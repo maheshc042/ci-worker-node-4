@@ -668,6 +668,10 @@ answers:
   "describe one api integration you built end to end: which systems, what language, and how you handled errors.": "At SahioNext (Tulkka), I built an end-to-end Python/FastAPI API integration with Google Gemini APIs, LangGraph workflows, and Redis. To handle errors reliably, I validated structured responses with Pydantic and fallback schemas, mitigated upstream HTTP 429 rate limits using a Redis-backed semantic cache and async token-bucket rate limiter, and added automatic retries and timeout guards."
   're:describe one api integration you built end to end': "At SahioNext (Tulkka), I built an end-to-end Python/FastAPI API integration with Google Gemini APIs, LangGraph workflows, and Redis. To handle errors reliably, I validated structured responses with Pydantic and fallback schemas, mitigated upstream HTTP 429 rate limits using a Redis-backed semantic cache and async token-bucket rate limiter, and added automatic retries and timeout guards."
   "do you have experience working on financial data specifically with investment banking, stock market, financial market or capital market?": "No"
+  "do you understand capital markets and actively trade?": "No"
+  "do you understand capital markets and actively trade": "No"
+  "have you done data analysis in advance excel ?": "Yes"
+  "have you done data analysis in advance excel": "Yes"
   "do you have experience handling large volumes of data?": "Yes — indexed and queried 10,000+ vector chunks in Qdrant/pgvector with HNSW and hybrid search, and built asynchronous Redis-queued pipelines for batch document processing and PostgreSQL query optimization."
   # User-confirmed & resume-grounded (#1033, #1035, #1039, #1043, #1044, #1045)
   "how much of your testing is automated today?": "Between 25-60%"
@@ -1354,6 +1358,14 @@ experience:
     multi agent systems: 2
     agents: 2
     data analyst: 1
+    data analytics: 1
+    data modeling: 1
+    api automation: 3
+    test automation: 3
+    vs code: 3
+    vscode: 3
+    click software: 1
+    charles proxy: 1
     mlops: 0
     prompt engineering: 2
     vector database: 2
@@ -1454,6 +1466,11 @@ experience:
     bmc helix itsm: 0
     iqvia: 0
     devsecops: 0
+    argocd: 0
+    android: 0
+    flutter: 0
+    testng: 3
+    junit: 0
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and
@@ -1558,6 +1575,12 @@ experience:
     - "j2ee"
     - "struts"
     - "jsf"
+    - "testng"
+    - "junit"
+    - "detox"
+    - "maestro"
+    - "jmeter"
+    - "k6"
     - "php"
     - "laravel"
     - "codeigniter"

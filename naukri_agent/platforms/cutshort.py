@@ -1166,18 +1166,35 @@ class CutshortChatbot:
                 except Exception:
                     return False, answered, "Questionnaire validity could not be verified"
                 try:
+                    await submit_btn.scroll_into_view_if_needed()
+                except Exception:
+                    pass
+                try:
                     await submit_btn.click(timeout=3000)
                 except Exception as exc:
                     log.warning("cutshort.chatbot.submit_click_uncertain", error=str(exc)[:120])
 
                 confirmation = await first_visible(
                     form_loc, [":text-is('Responses cannot be changed after submission. Are you sure?')"],
-                    timeout_ms=3000,
+                    timeout_ms=6000,
                 )
+                confirm_scope = form_loc
+                if confirmation is None:
+                    root_page = self.page.page if isinstance(self.page, Locator) else self.page
+                    confirmation = await first_visible(
+                        root_page,
+                        ["div[role='dialog']:visible :text-is('Responses cannot be changed after submission. Are you sure?')"],
+                        timeout_ms=1500,
+                    )
+                    confirm_scope = root_page
                 if confirmation is not None:
-                    yes = await first_visible(form_loc, ["button:text-is('Yes')"], timeout_ms=1500)
+                    yes = await first_visible(confirm_scope, ["button:text-is('Yes')"], timeout_ms=2500)
                     if yes is None:
                         return False, answered, "Questionnaire confirmation button unavailable"
+                    try:
+                        await yes.scroll_into_view_if_needed()
+                    except Exception:
+                        pass
                     try:
                         await yes.click(timeout=3000)
                     except Exception as exc:
@@ -2923,9 +2940,11 @@ class CutshortPlatform(BaseJobPlatform):
 
         vjd = matched_pane.get_by_role("link", name="View full job description", exact=True)
         if await vjd.count() == 0:
-            vjd_deadline = monotonic() + 1.5
+            vjd_deadline = monotonic() + 2.5
             while monotonic() < vjd_deadline:
                 if await vjd.count() > 0:
+                    break
+                if await matched_pane.locator("form").count() > 0:
                     break
                 await asyncio.sleep(0.15)
         if await vjd.count() > 0:

@@ -165,3 +165,84 @@ class TestWellfoundStructuredExperience(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(target_job.max_experience)
         self.assertFalse(target_job.experience_imputed)
 
+
+class TestWellfoundCustomQuestionsAndVisibleModal(unittest.IsolatedAsyncioTestCase):
+    async def test_custom_questions_route_to_review_without_submitting(self):
+        from naukri_agent.core.models import ApplicationStatus, FilterDecision
+
+        platform = object.__new__(wellfound.WellfoundPlatform)
+        platform.policy = wellfound.RunPolicy(dry_run=False)
+        platform._metrics = None
+        platform._config = AgentConfig.load()
+        platform.answers = None
+        platform.gemini = MagicMock(generate_wellfound_pitch=MagicMock(return_value="P" * 180))
+        platform.artifacts = MagicMock(capture_failure=AsyncMock(return_value="/tmp/wf_custom.png"))
+
+        visible_dialog = MagicMock()
+        visible_dialog.count = AsyncMock(return_value=1)
+        visible_dialog.inner_text = AsyncMock(return_value="APPLY TO\ntroveo\nExperience\n3+ years")
+
+        interest_ta = MagicMock()
+        interest_ta.is_visible = AsyncMock(return_value=True)
+        interest_ta.evaluate = AsyncMock(return_value="What interests you about working for this company?*")
+        interest_ta.get_attribute = AsyncMock(side_effect=lambda attr: "true" if attr == "aria-required" else None)
+        interest_ta.fill = AsyncMock()
+        interest_ta.dispatch_event = AsyncMock()
+
+        essay_ta = MagicMock()
+        essay_ta.is_visible = AsyncMock(return_value=True)
+        essay_ta.evaluate = AsyncMock(return_value="Tell me about a feature you built from the UI down to the API?*")
+        essay_ta.get_attribute = AsyncMock(side_effect=lambda attr: "true" if attr == "aria-required" else None)
+        essay_ta.fill = AsyncMock()
+        essay_ta.dispatch_event = AsyncMock()
+
+        custom_loc = MagicMock()
+        custom_loc.all = AsyncMock(return_value=[interest_ta, essay_ta])
+        visible_dialog.locator = MagicMock(return_value=custom_loc)
+
+        apply_btn = MagicMock(is_enabled=AsyncMock(return_value=True), click=AsyncMock())
+
+        platform.page = MagicMock()
+        platform.page.url = "https://wellfound.com/jobs/5192626-frontend-full-stack-engineer"
+        platform.page.goto = AsyncMock()
+        platform.page.evaluate = AsyncMock(return_value="POSTED TODAY")
+        platform.page.locator = MagicMock(
+            return_value=MagicMock(count=AsyncMock(return_value=1), first=visible_dialog)
+        )
+        platform._application_state = AsyncMock(return_value=("unknown", None))
+        platform._read_description = AsyncMock(return_value=True)
+        platform._profile_must_skills = MagicMock(return_value=[])
+
+        target_job = Job(
+            job_id="wellfound-5192626",
+            title="Frontend Full Stack Engineer",
+            company="troveo",
+            url="https://wellfound.com/jobs/5192626-frontend-full-stack-engineer",
+            location="India",
+        )
+        target_job.description = "Build React + API systems."
+
+        with (
+            patch.object(wellfound, "retry_async", new=AsyncMock()),
+            patch.object(wellfound, "human_pause", new=AsyncMock()),
+            # 1: apply_btn, 2: unauth_prompt, 3: location-gated, 4: relocate, 5: textarea (pitch)
+            patch.object(
+                wellfound,
+                "first_visible",
+                new=AsyncMock(side_effect=[apply_btn, None, None, None, None]),
+            ),
+        ):
+            outcome = await platform.apply_to_job(
+                target_job,
+                "Wellfound Unified (AI & Full Stack)",
+                pre_submit_check=lambda _j: FilterDecision(passed=True),
+            )
+
+        self.assertEqual(outcome.status, ApplicationStatus.NEEDS_REVIEW)
+        self.assertEqual(outcome.reason, SkipReason.STUCK_FLOW)
+        self.assertEqual(len(outcome.unanswered_questions), 1)
+        self.assertIn("Tell me about a feature you built", outcome.unanswered_questions[0]["text"])
+        interest_ta.fill.assert_awaited_once()
+        essay_ta.fill.assert_not_awaited()
+
+

@@ -455,35 +455,61 @@ class ChatbotHandler:
 
         scope = await self._drawer_scope()
         val_clean = value.strip().lower()
+        targets = (
+            [p.strip().lower() for p in value.split(" || ") if p.strip()]
+            if kind == "checkbox" and " || " in value
+            else [val_clean]
+        )
         selectors = (
             S.CHATBOT_CHECKBOX_OPTIONS if kind == "checkbox" else S.CHATBOT_RADIO_OPTIONS
         ) + S.CHATBOT_CHIPS
-        for selector in selectors:
-            locators = await scope.locator(selector).all()
-            for locator in locators:
-                text = (await safe_text(locator)).strip()
-                if text and self._match_option_text(text, val_clean):
-                    try:
-                        self.policy.require_mutation("naukri.screening.answer")
-                        await locator.click(force=True, timeout=3_000)
-                        await human_pause(200, 500)
-                        if kind == "checkbox" and val_clean not in ("skip", "none of the above", "n/a", "na", "none"):
-                            # Custom widgets often swallow label clicks: verify
-                            # the box actually toggled (city multi-selects
-                            # failed silently here across runs 268-507).
-                            await self._ensure_checkbox_checked(locator)
-                        await self._submit()
-                        return True
-                    except Exception:
+        checked_any = False
+        clicked_texts: set[str] = set()
+        for target_val in targets:
+            matched_target = False
+            for selector in selectors:
+                locators = await scope.locator(selector).all()
+                for locator in locators:
+                    text = (await safe_text(locator)).strip()
+                    if not text or text.lower() in clicked_texts:
+                        continue
+                    if self._match_option_text(text, target_val):
                         try:
-                            await locator.evaluate("el => el.click()")
+                            self.policy.require_mutation("naukri.screening.answer")
+                            await locator.click(force=True, timeout=3_000)
                             await human_pause(200, 500)
-                            if kind == "checkbox" and val_clean not in ("skip", "none of the above", "n/a", "na", "none"):
+                            if kind == "checkbox" and target_val not in ("skip", "none of the above", "n/a", "na", "none"):
+                                # Custom widgets often swallow label clicks: verify
+                                # the box actually toggled (city multi-selects
+                                # failed silently here across runs 268-507).
                                 await self._ensure_checkbox_checked(locator)
-                            await self._submit()
-                            return True
+                            if kind != "checkbox":
+                                await self._submit()
+                                return True
+                            clicked_texts.add(text.lower())
+                            checked_any = True
+                            matched_target = True
+                            break
                         except Exception:
-                            continue
+                            try:
+                                await locator.evaluate("el => el.click()")
+                                await human_pause(200, 500)
+                                if kind == "checkbox" and target_val not in ("skip", "none of the above", "n/a", "na", "none"):
+                                    await self._ensure_checkbox_checked(locator)
+                                if kind != "checkbox":
+                                    await self._submit()
+                                    return True
+                                clicked_texts.add(text.lower())
+                                checked_any = True
+                                matched_target = True
+                                break
+                            except Exception:
+                                continue
+                if matched_target:
+                    break
+        if checked_any and kind == "checkbox":
+            await self._submit()
+            return True
 
         # Numeric range fallback for radio / chip options (e.g. experience chips '2-3 years')
         texts = []

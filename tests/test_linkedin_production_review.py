@@ -385,3 +385,46 @@ class TestLinkedInReceiptScope(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(linkedin.LinkedInPlatform._resume_name_matches("CV_Mahesh_Chitakoti_2026.pdf Uploaded 2026-11-20", "CV_Mahesh_Chitakoti_2026"))
         self.assertFalse(linkedin.LinkedInPlatform._resume_name_matches("CV_Mahesh_Chitakoti_2026_1_.pdf Uploaded 2026-11-20", "CV_Mahesh_Chitakoti_2026"))
         self.assertTrue(linkedin.LinkedInPlatform._resume_name_matches("CV_Mahesh_Chitakoti_2026_1_.pdf Uploaded 2026-11-20", "CV_Mahesh_Chitakoti_2026_1_"))
+
+    def test_sibling_required_bleed_without_asterisk_and_review_summary_blocked(self):
+        platform = object.__new__(linkedin.LinkedInPlatform)
+        platform.answers = AnswerEngine([], profile_answers={})
+        platform._screening_review = []
+
+        # Run 891 #1095: sibling radio options + "This field is required" (no '*')
+        raw_q = (
+            "– AWS Yes – Azure Yes – Both Not Applicable This field is required "
+            "Do you have hands-on experience building modern frontend applications "
+            "using frameworks such as React.js, Next.js, Angular, Vue.js, or similar, "
+            "and do you regularly use AI-assisted development tools "
+            "(e.g., Claude Code, GitHub Copilot, Cursor) in your daily workflow?"
+        )
+        res = platform._resolve_screening(ScreeningQuestion(raw_q, "radio", ["Yes", "No"]))
+        self.assertIsNotNone(res)
+        self.assertEqual(res.value, "Yes")
+        self.assertEqual(platform._screening_review, [])
+
+        # Run 891 #1093 / #1096: Review-page summary must never pollute review queue
+        review_blob = (
+            "Work experience Edit Please enter your notice period in days 0 "
+            "Please enter your current ctc in INR 400000"
+        )
+        self.assertIsNone(platform._resolve_screening(ScreeningQuestion(review_blob, "checkbox", [])))
+        self.assertEqual(platform._screening_review, [])
+
+
+class TestLinkedInBlockedSplitAsync(unittest.IsolatedAsyncioTestCase):
+    async def test_extract_blocked_questions_splits_asterisk_fields(self):
+        modal = MagicMock()
+        modal.locator = MagicMock(return_value=MagicMock(all=AsyncMock(return_value=[])))
+        blob = "What is your notice period* What is your current compensation* What is your expected compensation?"
+        items = await linkedin.LinkedInPlatform._extract_blocked_questions(modal, blob)
+        self.assertEqual(
+            [item["text"] for item in items],
+            [
+                "What is your notice period*",
+                "What is your current compensation*",
+                "What is your expected compensation?",
+            ],
+        )
+

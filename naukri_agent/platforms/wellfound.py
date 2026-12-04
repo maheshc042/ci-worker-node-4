@@ -28,6 +28,7 @@ from ..core.models import (
     ApplyOutcome,
     FilterDecision,
     Job,
+    ScreeningQuestion,
     SkipReason,
     extract_description_metadata,
 )
@@ -313,12 +314,13 @@ def _clean_wellfound_location(raw: str) -> str:
 
 
 class WellfoundPlatform(BaseJobPlatform):
-    def __init__(self, page: Page, account: NaukriAccount, artifacts: ArtifactStore, policy: RunPolicy, config: Any = None, metrics: Any | None = None):
+    def __init__(self, page: Page, account: NaukriAccount, artifacts: ArtifactStore, policy: RunPolicy, config: Any = None, metrics: Any | None = None, answers: Any | None = None):
         super().__init__(page, account.key, policy)
         self.account = account
         self.artifacts = artifacts
         self._config = config
         self._metrics = metrics
+        self.answers = answers
 
         # Initialize GeminiWriter for Wellfound pitches
         settings = get_settings()
@@ -873,7 +875,7 @@ class WellfoundPlatform(BaseJobPlatform):
         detail = await first_visible(self.page, ["[data-test='JobDetail']"], timeout_ms=7000)
         if detail is None:
             return "unknown", None
-        undo = await first_visible(detail, [_UNDO_APPLICATION], timeout_ms=300)
+        undo = await first_visible(detail, [_UNDO_APPLICATION], timeout_ms=2500)
         if undo is not None:
             match = _UNDO_COUNTDOWN.fullmatch(" ".join((await undo.inner_text()).split()))
             # Persisted Undo is a queued send, never a final receipt.
@@ -1082,10 +1084,14 @@ class WellfoundPlatform(BaseJobPlatform):
                 detail="Wellfound apply dialog prompted for login/registration — session is not authenticated",
             )
 
-        # Check experience requirement displayed in modal (e.g. 'Experience: 5+ years')
-        try:
+        # Check experience requirement displayed in the visible modal (not hidden sibling dialogs).
+        modal_loc = self.page.locator("[role='dialog']:visible").first
+        has_modal = await modal_loc.count() > 0
+        if not has_modal:
             modal_loc = self.page.locator("[role='dialog']").first
-            if await modal_loc.count() > 0:
+            has_modal = await modal_loc.count() > 0
+        try:
+            if has_modal:
                 modal_text = await modal_loc.inner_text()
                 exp_m = re.search(r"experience\s*[:\n]\s*(\d+(?:\.\d+)?)\s*\+?\s*years?", modal_text, re.IGNORECASE)
                 if exp_m:
@@ -1124,20 +1130,125 @@ class WellfoundPlatform(BaseJobPlatform):
                                 detail="Confirm relocation for this specific Wellfound listing before applying",
                                 screenshot_path=shot)
 
-        # Handle Pitch Textarea ("What interests you about working for this company?")
+        # Handle Custom Screening Questions (e.g. customQuestionAnswers[...]) and Pitch Textarea
+        scope_loc = modal_loc if has_modal else self.page
+        custom_textareas = await scope_loc.locator("textarea[name^='customQuestionAnswers']").all()
+        visible_custom = []
+        for cta in custom_textareas:
+            try:
+                if await cta.is_visible():
+                    visible_custom.append(cta)
+            except Exception:
+                continue
+
         textarea = await first_visible(
-            self.page,
+            scope_loc,
             [
                 "textarea[name='note']",
                 "textarea[name='userNote']",
                 "textarea[placeholder*='interests' i]",
                 "textarea[placeholder*='note' i]",
-                "[role='dialog'] textarea",
-                "div[class*='modal'] textarea",
-                "textarea",
+                *([] if visible_custom else ["textarea"]),
             ],
             timeout_ms=4000,
         )
+
+        async def _build_pitch() -> str:
+            log.info("wellfound.apply.generating_pitch")
+            from ..core.gemini_writer import applicant_snapshot, strip_company_from_title
+            clean_title = strip_company_from_title(job.title, job.company) or job.title
+            generated = ""
+            try:
+                generated = self.gemini.generate_wellfound_pitch(
+                    role_name=clean_title,
+                    job_description=job.description or "",
+                    company_name=job.company,
+                )
+            except Exception:
+                generated = ""
+            generated = (generated or "").strip()
+            if generated and len(generated) < 150:
+                log.warning(
+                    "wellfound.apply.pitch_stub_rejected",
+                    chars=len(generated),
+                    model=self.gemini.model,
+                )
+                generated = ""
+            if not generated:
+                who = applicant_snapshot()
+                company_label = job.company or "your team"
+                links = [p for p in (who.github, who.linkedin) if p]
+                links_line = "\n" + " | ".join(links) if links else ""
+                _cand = getattr(self._config, "candidate", None) if self._config is not None else None
+                pitch_body = (getattr(_cand, "wellfound_pitch", "") or "").strip()
+                approved_note = f"{pitch_body}\n\n" if pitch_body else ""
+                generated = (
+                    f"Hi {company_label} Team,\n\n"
+                    f"I'm interested in the {clean_title} role. I'd welcome the opportunity to discuss the team's priorities "
+                    "and share examples from my work that are relevant to the opening.\n\n"
+                    f"{approved_note}"
+                    f"Best regards,\n{who.name}{links_line}"
+                )
+            return generated
+
+        pitch_cache: str | None = None
+        if visible_custom:
+            unanswered_questions: list[dict[str, Any]] = []
+            for cta in visible_custom:
+                q_label = ""
+                try:
+                    q_label = (await cta.evaluate("""el => {
+                        const id = el.id || '';
+                        if (id) {
+                            const lbl = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+                            if (lbl && lbl.innerText) return lbl.innerText.trim();
+                        }
+                        let cur = el.parentElement;
+                        for (let i = 0; i < 4 && cur; i++) {
+                            const lbl = cur.querySelector('label, p, h4, span');
+                            const t = (cur.innerText || '').trim();
+                            if (t && t.length > 5 && cur.querySelectorAll('textarea').length === 1) {
+                                return t.replace(/\\s+/g, ' ').trim();
+                            }
+                            cur = cur.parentElement;
+                        }
+                        return el.getAttribute('aria-label') || el.placeholder || el.name || '';
+                    }""") or "").strip()
+                except Exception:
+                    q_label = ""
+                if not q_label:
+                    q_label = (await cta.get_attribute("name") or "Wellfound custom question").strip()
+                is_required = "*" in q_label or (await cta.get_attribute("required") is not None) or (await cta.get_attribute("aria-required") == "true")
+                clean_q = q_label.rstrip("* ").strip()
+                if "what interests you" in clean_q.lower():
+                    if pitch_cache is None:
+                        pitch_cache = await _build_pitch()
+                    await cta.fill(pitch_cache)
+                    await cta.dispatch_event("input")
+                    await cta.dispatch_event("change")
+                    continue
+                resolved_val = ""
+                if self.answers is not None and clean_q:
+                    res = self.answers.resolve(ScreeningQuestion(text=clean_q, kind="text"))
+                    if res and res.value and res.source != "default" and not str(res.matched_pattern).startswith(("experience:unlisted_default", "experience:default")):
+                        resolved_val = str(res.value).strip()
+                if resolved_val:
+                    await cta.fill(resolved_val)
+                    await cta.dispatch_event("input")
+                    await cta.dispatch_event("change")
+                elif is_required:
+                    unanswered_questions.append({"text": clean_q[:400], "kind": "text", "options": []})
+
+            if unanswered_questions:
+                shot = await self.artifacts.capture_failure(self.page, "wellfound-custom-questions-review", profile_name, job.job_id)
+                return ApplyOutcome(
+                    ApplicationStatus.NEEDS_REVIEW,
+                    reason=SkipReason.STUCK_FLOW,
+                    detail=f"Wellfound dialog requires {len(unanswered_questions)} unanswered custom question(s)",
+                    unanswered_questions=unanswered_questions,
+                    screenshot_path=shot,
+                )
+
         if textarea:
             # A disabled pitch box is gated on a prior field (run 323: the
             # profile-location combobox must narrow first). Typing into it
@@ -1157,49 +1268,7 @@ class WellfoundPlatform(BaseJobPlatform):
                     )
             except Exception:
                 pass
-            log.info("wellfound.apply.generating_pitch")
-            from ..core.gemini_writer import applicant_snapshot, strip_company_from_title
-            clean_title = strip_company_from_title(job.title, job.company) or job.title
-            pitch = ""
-            try:
-                pitch = self.gemini.generate_wellfound_pitch(
-                    role_name=clean_title,
-                    job_description=job.description or "",
-                    company_name=job.company,
-                )
-            except Exception:
-                pitch = ""
-
-            # Run 313 proved Gemini can return a stub (49 chars, one sentence).
-            # A one-liner pitch is worse than the template, so stubs are
-            # discarded and the deterministic fallback carries the submit.
-            pitch = (pitch or "").strip()
-            if pitch and len(pitch) < 150:
-                log.warning(
-                    "wellfound.apply.pitch_stub_rejected",
-                    chars=len(pitch),
-                    model=self.gemini.model,
-                )
-                pitch = ""
-
-            # Deterministic fallback pitch if Gemini is not configured or fails.
-            # Clean startup format: proof of building, immediate joiner, no CTC/phone clutter.
-            if not pitch:
-                who = applicant_snapshot()
-                company_label = job.company or "your team"
-                links = [p for p in (who.github, who.linkedin) if p]
-                links_line = "\n" + " | ".join(links) if links else ""
-                # Read pitch template from config.yaml candidate section
-                _cand = getattr(self._config, "candidate", None) if self._config is not None else None
-                pitch_body = (getattr(_cand, "wellfound_pitch", "") or "").strip()
-                approved_note = f"{pitch_body}\n\n" if pitch_body else ""
-                pitch = (
-                    f"Hi {company_label} Team,\n\n"
-                    f"I'm interested in the {clean_title} role. I'd welcome the opportunity to discuss the team's priorities "
-                    "and share examples from my work that are relevant to the opening.\n\n"
-                    f"{approved_note}"
-                    f"Best regards,\n{who.name}{links_line}"
-                )
+            pitch = pitch_cache if pitch_cache is not None else await _build_pitch()
 
             # Instant fill, not keystroke simulation: human_type costs ~35s on
             # a 500-char pitch (run 398 averaged 96s/job, mostly typing +
@@ -1219,11 +1288,12 @@ class WellfoundPlatform(BaseJobPlatform):
             if (delivered or "").strip() != pitch.strip():
                 return ApplyOutcome(ApplicationStatus.FAILED, detail="Wellfound did not retain the application pitch")
 
-        # Resolve the submit button inside the same form or dialog as the pitch.
+        # Resolve the submit button strictly inside the visible dialog/form.
+        anchor_ta = textarea if textarea is not None else (visible_custom[0] if visible_custom else None)
         form = (
-            textarea.locator("xpath=ancestor::*[self::form or @role='dialog'][1]").first
-            if textarea is not None
-            else await first_visible(self.page, ["[role='dialog']"], timeout_ms=1000)
+            anchor_ta.locator("xpath=ancestor::*[self::form or @role='dialog'][1]").first
+            if anchor_ta is not None
+            else modal_loc
         )
         submit_btn = None
         if form is not None:

@@ -660,7 +660,9 @@ class Orchestrator:
                                 answers = await self._build_answer_engine(profiles[0])
                             platform = CutshortPlatform(page, self.account, artifacts, answers, self.policy, getattr(self, "config", None))
                         elif p_name == "wellfound":
-                            platform = WellfoundPlatform(page, self.account, artifacts, self.policy, config=self.config, metrics=self.metrics)
+                            if answers is None:
+                                answers = await self._build_answer_engine(profiles[0])
+                            platform = WellfoundPlatform(page, self.account, artifacts, self.policy, config=self.config, metrics=self.metrics, answers=answers)
                         elif p_name == "linkedin":
                             await browser.restore_linkedin_session()
                             if answers is None:

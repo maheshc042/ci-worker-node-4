@@ -564,6 +564,8 @@ class AnswerEngine:
             self._resolve_verified_resume,
             self._resolve_primary_experience_area,
             self._resolve_market_compensation,
+            self._resolve_external_form_acknowledgement,
+            self._resolve_work_schedule,
         ):
             hit = intent(text, question)
             if hit is not None:
@@ -660,7 +662,12 @@ class AnswerEngine:
         # source. Earlier code invented "92"/"88"/"95" here — never fabricate
         # credentials. These questions now fall through to fuzzy/None (human review).
 
-        # Stage 4: Fuzzy Math
+        # Stage 4: Skill/tool checklist (multi-select checkboxes like Web UI / API / Mobile / Load)
+        checklist = self._resolve_skill_checklist(text, question)
+        if checklist is not None:
+            return checklist
+
+        # Stage 4.5: Fuzzy Math
         fuzzy = self._resolve_fuzzy(text, question)
         if fuzzy is not None:
             return fuzzy
@@ -1348,6 +1355,55 @@ class AnswerEngine:
             return self._fit_to_options("Yes", question, "intent:market_compensation", "intent-map")
         return None
 
+    def _resolve_external_form_acknowledgement(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Affirm radio acknowledgements asking candidates to also submit an external JD Google/application form."""
+        has_yes_no = question.options and (
+            any(self._polarity(_normalise(o)) is True for o in question.options)
+            and any(self._polarity(_normalise(o)) is False for o in question.options)
+        )
+        if not (has_yes_no or question.kind == "radio"):
+            return None
+        if re.search(r"\b(?:test\s*score|percentile|assessment\s*link|enter\s+the\s+url|paste)\b", text):
+            return None
+        if re.search(
+            r"\b(?:google\s*form|only\s+submissions\s+via|submit\s+both|"
+            r"(?:form|url|link)\s+mentioned\s+in\s+(?:the\s+)?jd)\b",
+            text,
+        ):
+            return self._fit_to_options("Yes", question, "intent:external_form_acknowledgement", "intent-map")
+        return None
+
+    def _resolve_work_schedule(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Accept 6-day / Mon-Sat workweek questions cleanly without loosening shift/pay gates."""
+        if re.search(r"\b(?:overnight|night\s*shift|rotational\s*shift|\$\d+)\b", text):
+            return None
+        if re.search(
+            r"\b(?:6|six)\s*[-\s]*days?\b.*\b(?:setup|week|working|work|mon\s*[-–to]+\s*sat)\b"
+            r"|\bmon\s*[-–to]+\s*sat\b",
+            text,
+        ):
+            return self._fit_to_options("Yes", question, "intent:work_schedule_6day", "intent-map")
+        return None
+
+    def _resolve_skill_checklist(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Pick all truthful claimed-skill options on multi-select tech checklists."""
+        if question.kind != "checkbox" or len(question.options or ()) < 2:
+            return None
+        if re.search(r"\b(?:city|cities|location|relocat|shift|consent|terms|gender|notice)\b", text):
+            return None
+        negative_catchalls = {"none", "none of the above", "skip", "skip this", "skip this question", "n/a", "na", "prefer not to answer", "prefer not to say"}
+        selected: list[str] = []
+        for opt in question.options:
+            opt_norm = _normalise(opt)
+            if not opt_norm or opt_norm in negative_catchalls:
+                continue
+            positive, _ = self._skill_tenure_in(opt)
+            if positive:
+                selected.append(opt)
+        if selected:
+            return ResolvedAnswer(" || ".join(selected), "intent:skill_checklist", "intent-map")
+        return None
+
     def _resolve_motivation(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
         # Job-change questions have their own configured answers — never
         # let the motivation template speak for why the candidate is leaving.
@@ -1686,9 +1742,10 @@ class AnswerEngine:
             ]
             if specific:
                 if not re.search(r"\bor\b|/", text) and any(
-                    _contains_word(text, skill)
+                    skill not in generic
+                    and _contains_word(text, skill)
                     and not any(_contains_word(phrase, skill) for phrase, _ in specific)
-                    for skill in config.listed_skills
+                    for skill in getattr(config, "listed_skills", ())
                 ):
                     return None
                 matched = specific
@@ -1874,7 +1931,7 @@ class AnswerEngine:
             else:
                 zero = True
         if not zero and not positive:
-            positive = any(_contains_word(low, skill) for skill in self.experience.listed_skills)
+            positive = any(_contains_word(low, skill) for skill in getattr(self.experience, "listed_skills", ()))
         return positive, zero
 
     def _resolve_skill_absence(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
@@ -1889,8 +1946,8 @@ class AnswerEngine:
         """
         m = re.search(
             r"\b(?:do\s+you\s+have|have\s+you(?:\s+got)?)\b[^?]{0,24}?"
-            r"\b(?:experience|exp|knowledge|expertise|skills?)\s+"
-            r"(?:in|with|of|using)\s+(.+?)\s*\??$",
+            r"\b(?:experience|exp|knowledge|expertise|skills?)\b[^?]{0,40}?"
+            r"\b(?:in|with|of|using|on)\s+(.+?)\s*\??$",
             text,
         ) or re.search(
             r"\b(?:do\s+you\s+have|have\s+you(?:\s+got)?)\b[^?]{0,24}?"
@@ -1949,6 +2006,27 @@ class AnswerEngine:
 
         def _opt_low(option: str) -> str:
             return _expand_contractions(_normalise(option))
+
+        if question.kind == "checkbox" and " || " in answer and options:
+            selected_multi: list[str] = []
+            for part in answer.split(" || "):
+                p_norm = _expand_contractions(_normalise(part))
+                if not p_norm:
+                    continue
+                hit = next((o for o in options if _opt_low(o) == p_norm), None)
+                if hit is None:
+                    hit = next(
+                        (
+                            o
+                            for o in options
+                            if _contains_word(_opt_low(o), p_norm) or _contains_word(p_norm, _opt_low(o))
+                        ),
+                        None,
+                    )
+                if hit is not None and hit not in selected_multi:
+                    selected_multi.append(hit)
+            if selected_multi:
+                return ResolvedAnswer(" || ".join(selected_multi), pattern, source)
 
         for option in options:
             if _opt_low(option) == wanted:

@@ -707,6 +707,39 @@ class TestChatbotFalsePositiveGuard(unittest.IsolatedAsyncioTestCase):
         self.assertIn("source = 'yaml'", sql)
         self.assertIn("DELETE FROM answer_kb", sql)
 
+    async def test_chatbot_multi_checkbox_selects_all_delimited_options(self):
+        """'Opt A || Opt B' checks every matching checkbox before submitting once."""
+        page = MagicMock()
+        handler = cb_mod.ChatbotHandler(
+            page, MagicMock(), RunPolicy(dry_run=False, side_effects_enabled=True)
+        )
+        opt_a = MagicMock(_label="Web UI (Playwright, Cypress or Selenium)", click=AsyncMock())
+        opt_b = MagicMock(_label="API", click=AsyncMock())
+        opt_c = MagicMock(_label="Mobile (Appium, Maestro or Detox)", click=AsyncMock())
+        scope = MagicMock()
+        scope.locator = MagicMock(
+            return_value=MagicMock(all=AsyncMock(return_value=[opt_a, opt_b, opt_c]))
+        )
+        handler._drawer_scope = AsyncMock(return_value=scope)
+        handler._dismiss_blocking_overlays = AsyncMock()
+        handler._ensure_checkbox_checked = AsyncMock(return_value=True)
+        handler._submit = AsyncMock()
+
+        async def _fake_safe_text(loc):
+            return loc._label
+
+        with (
+            patch.object(cb_mod, "safe_text", side_effect=_fake_safe_text),
+            patch.object(cb_mod, "human_pause", new=AsyncMock()),
+        ):
+            ok = await handler._answer_option("Web UI (Playwright, Cypress or Selenium) || API", "checkbox")
+
+        self.assertTrue(ok)
+        opt_a.click.assert_awaited_once()
+        opt_b.click.assert_awaited_once()
+        opt_c.click.assert_not_awaited()
+        handler._submit.assert_awaited_once()
+
 if __name__ == "__main__":
     unittest.main()
 

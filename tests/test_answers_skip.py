@@ -1685,6 +1685,50 @@ class TestRun818ResolversAndCutshort(unittest.TestCase):
             text="If you have previously worked at LinkedIn or Microsoft, please provide your approver's name", kind="text"
         )).value, "N/A")
 
+        # Regressions (#1090, #1091, #1098, #1102, #1103):
+        self.assertEqual(
+            bare_engine.resolve(ScreeningQuestion(
+                text="Please note: Only submissions via the google form in JD will be reviewed. Kindly submit both, this LinkedIn submission and the Google Form - url mentioned in JD.",
+                kind="radio",
+                options=["Yes", "No"],
+            )).value,
+            "Yes",
+        )
+        from naukri_agent.platforms.linkedin import LinkedInPlatform
+        li = object.__new__(LinkedInPlatform)
+        li.answers = cfg_engine
+        li._screening_review = []
+        li_six = li._resolve_screening(ScreeningQuestion(
+            text="Are you comfortable to work in a 6 days setup (Mon-Sat)?",
+            kind="radio",
+            options=["Yes", "No"],
+        ))
+        self.assertEqual(li_six.value, "Yes")
+        self.assertEqual(li._screening_review, [])
+
+        self.assertEqual(
+            cfg_engine.resolve(ScreeningQuestion(
+                text="How many years of experience do you have in Api Automation?", kind="text"
+            )).value,
+            "3",
+        )
+        self.assertEqual(
+            cfg_engine.resolve(ScreeningQuestion(
+                text="Do you have experience developing automation frameworks using TestNG / JUnit?", kind="text"
+            )).value,
+            "No",
+        )
+        checklist = cfg_engine.resolve(ScreeningQuestion(
+            text="Automation you have written yourself (pick all that apply)",
+            kind="checkbox",
+            options=["Web UI (Playwright, Cypress or Selenium)", "API", "Mobile (Appium, Maestro or Detox)", "Load (k6 or JMeter)", "None"],
+        ))
+        self.assertIsNotNone(checklist)
+        self.assertEqual(
+            checklist.value,
+            "Web UI (Playwright, Cypress or Selenium) || API || Mobile (Appium, Maestro or Detox)",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
