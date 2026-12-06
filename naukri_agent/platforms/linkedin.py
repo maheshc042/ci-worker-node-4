@@ -881,9 +881,9 @@ class LinkedInPlatform(BaseJobPlatform):
     def _filter_unanswered_blocked(self, items: list[dict], job_id: str) -> list[dict]:
         """Drop modal questions that the AnswerEngine already resolves so a single
         unanswered field does not spam review alerts with sibling questions."""
-        if not items or len(items) <= 1:
+        if not items:
             return items
-        unresolved = [
+        return [
             item
             for item in items
             if self._resolve_screening(
@@ -895,7 +895,6 @@ class LinkedInPlatform(BaseJobPlatform):
                 job_id=job_id,
             ) is None
         ]
-        return unresolved or items
 
     _CURRENT_CARD = "[role='button'][componentkey^='job-card-component-ref-']"
     _SEARCH_CARDS = (
@@ -2100,6 +2099,8 @@ class LinkedInPlatform(BaseJobPlatform):
                 re.I,
             ) or (re.search(r"\bedit\b", raw_text, re.I) and "please enter" in raw_text.lower()):
                 return None
+            if raw_text.lower().startswith("follow ") and "to stay up to date" in raw_text.lower():
+                return None
             item = {"text": question.text, "kind": question.kind, "options": list(question.options or [])}
             if item not in self._screening_review:
                 self._screening_review.append(item)
@@ -2595,6 +2596,14 @@ class LinkedInPlatform(BaseJobPlatform):
                                 else:
                                     await target_cb.click(force=True, timeout=1500)
 
+                if "follow" in cb_label_low or (lookup_text and "follow" in lookup_text.lower() and "to stay up to date" in lookup_text.lower()):
+                    if is_checked:
+                        try:
+                            await cb.uncheck(force=True)
+                        except Exception:
+                            pass
+                    continue
+
                 resolved = resolve_screening(ScreeningQuestion(text=lookup_text, kind="checkbox")) if lookup_text else None
                 if resolved and resolved.source in {"profile", "kb", "profile-override", "intent-map"}:
                     if self.answers._polarity(resolved.value) is True and not is_checked:
@@ -2607,12 +2616,6 @@ class LinkedInPlatform(BaseJobPlatform):
                 elif any(w in (lookup_text or "").lower() for w in ("consent", "terms", "agree", "privacy", "certify", "acknowledge", "authorize")):
                     if not is_checked:
                         await _check_cb_target(cb)
-                elif "follow" in cb_label_low:
-                    if is_checked:
-                        try:
-                            await cb.uncheck(force=True)
-                        except Exception:
-                            pass
             except Exception:
                 pass
 

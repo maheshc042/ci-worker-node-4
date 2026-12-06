@@ -1086,6 +1086,10 @@ class WellfoundPlatform(BaseJobPlatform):
 
         # Check experience requirement displayed in the visible modal (not hidden sibling dialogs).
         modal_loc = self.page.locator("[role='dialog']:visible").first
+        try:
+            await modal_loc.wait_for(state="visible", timeout=3500)
+        except Exception:
+            pass
         has_modal = await modal_loc.count() > 0
         if not has_modal:
             modal_loc = self.page.locator("[role='dialog']").first
@@ -1304,6 +1308,15 @@ class WellfoundPlatform(BaseJobPlatform):
                     "button[type='submit']",
                 ],
                 timeout_ms=4000,
+            )
+        if submit_btn is None and has_modal:
+            submit_btn = await first_visible(
+                modal_loc,
+                [
+                    "button:text-matches('^(Send application|Submit application|Apply)$', 'i')",
+                    "button[type='submit']",
+                ],
+                timeout_ms=2500,
             )
         if submit_btn is None:
             shot = await self.artifacts.capture_failure(self.page, "wellfound-submit-missing", profile_name, job.job_id)

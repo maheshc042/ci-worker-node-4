@@ -412,6 +412,22 @@ class TestLinkedInReceiptScope(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(platform._resolve_screening(ScreeningQuestion(review_blob, "checkbox", [])))
         self.assertEqual(platform._screening_review, [])
 
+        # Run 896 #1109-#1112/#1117: LinkedIn Follow-company checkboxes must not enter review
+        self.assertIsNone(
+            platform._resolve_screening(
+                ScreeningQuestion("Follow Xcel HR Solutions to stay up to date with their page", "checkbox", [])
+            )
+        )
+        self.assertEqual(platform._screening_review, [])
+
+        # Run 896 #1113-#1116: _filter_unanswered_blocked must drop already-resolved items even if all resolve
+        platform.answers = AnswerEngine([], profile_answers={"notice period": "0 days"})
+        filtered = platform._filter_unanswered_blocked(
+            [{"text": "What is your notice period*", "kind": "text", "options": []}],
+            "linkedin-4436070976",
+        )
+        self.assertEqual(filtered, [])
+
 
 class TestLinkedInBlockedSplitAsync(unittest.IsolatedAsyncioTestCase):
     async def test_extract_blocked_questions_splits_asterisk_fields(self):

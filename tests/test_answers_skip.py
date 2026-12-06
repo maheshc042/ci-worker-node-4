@@ -1716,6 +1716,12 @@ class TestRun818ResolversAndCutshort(unittest.TestCase):
             cfg_engine.resolve(ScreeningQuestion(
                 text="Do you have experience developing automation frameworks using TestNG / JUnit?", kind="text"
             )).value,
+            "Yes",
+        )
+        self.assertEqual(
+            bare_engine.resolve(ScreeningQuestion(
+                text="Do you have experience developing automation frameworks using Cobol / JUnit?", kind="text"
+            )).value,
             "No",
         )
         checklist = cfg_engine.resolve(ScreeningQuestion(
