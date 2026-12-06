@@ -745,6 +745,13 @@ class TestRun806AnswerResolutions(unittest.TestCase):
         assert res is not None
         self.assertEqual(res.value, "3")
 
+    def test_mysql_experience_explicit_zero(self):
+        q = ScreeningQuestion("How many years of experience do you have in MySQL?", "text", [])
+        res = self.eng.resolve(q)
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res.value, "0")
+
     def test_cloudwatch(self):
         q = ScreeningQuestion("Have you worked on CloudWatch?", "text", [])
         res = self.eng.resolve(q)

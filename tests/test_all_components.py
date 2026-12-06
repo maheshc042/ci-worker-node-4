@@ -697,6 +697,8 @@ class TestFilterEngine(unittest.TestCase):
             "Senior Software Engineer - Blazor",
             "Backend Developer (ASP.NET Core)",
             "Software Engineer - Razor Components",
+            "Full Stack MVC.NET Developer",
+            "VB.NET Developer",
         ]:
             job = Job(
                 job_id=f"test-dotnet-{blocked_title}",

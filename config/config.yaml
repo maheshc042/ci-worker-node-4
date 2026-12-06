@@ -1478,6 +1478,7 @@ experience:
     junit: 0
     siemens plc: 0
     plc: 0
+    mysql: 0  # Resumes list PostgreSQL/SQL, not MySQL (change to 1-3 if claiming MySQL tenure)
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and
