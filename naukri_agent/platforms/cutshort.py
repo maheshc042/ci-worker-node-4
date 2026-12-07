@@ -2369,26 +2369,41 @@ class CutshortPlatform(BaseJobPlatform):
                             await upload.click(timeout=2500)
                         await (await chooser.value).set_files(str(resume_path), timeout=5000)
                     stage = "waiting for Cutshort to display the uploaded filename"
-                    uploaded_visible = False
-                    for _ in range(15):
-                        displayed = await modal.locator(
-                            "[class*='sc-d023fd03-8']:visible, "
-                            "div[class*='resume']:visible, "
-                            "div[class*='Resume']:visible, "
-                            "div:has(> svg):has-text('.pdf'):visible, "
-                            "span:text-matches('\\.pdf', 'i'):visible, "
-                            "p:text-matches('\\.pdf', 'i'):visible"
-                        ).all_text_contents()
-                        if any(_resume_name_matches(f.strip(), resume_path) for f in displayed):
-                            uploaded_visible = True
-                            break
-                        if await selected_resume.is_visible():
-                            uploaded_visible = True
-                            break
+
+                    async def _wait_uploaded_visible(polls: int) -> bool:
                         import asyncio
-                        await asyncio.sleep(1)
+                        for _ in range(polls):
+                            displayed = await modal.locator(
+                                "[class*='sc-d023fd03-8']:visible, "
+                                "div[class*='resume']:visible, "
+                                "div[class*='Resume']:visible, "
+                                "div:has(> svg):has-text('.pdf'):visible, "
+                                "span:text-matches('\\.pdf', 'i'):visible, "
+                                "p:text-matches('\\.pdf', 'i'):visible, "
+                                "a:text-matches('\\.pdf', 'i'):visible, "
+                                "label:text-matches('\\.pdf', 'i'):visible"
+                            ).all_text_contents()
+                            if any(_resume_name_matches(f.strip(), resume_path) for f in displayed):
+                                return True
+                            if await selected_resume.is_visible():
+                                return True
+                            await asyncio.sleep(1)
+                        return False
+
+                    uploaded_visible = await _wait_uploaded_visible(5 if uploaded_direct else 15)
+                    if not uploaded_visible and uploaded_direct:
+                        # React upload widgets may only fire their API handler on button click.
+                        try:
+                            async with self.page.expect_file_chooser(timeout=4000) as chooser:
+                                await upload.click(timeout=2500)
+                            await (await chooser.value).set_files(str(resume_path), timeout=5000)
+                            uploaded_visible = await _wait_uploaded_visible(12)
+                        except Exception:
+                            pass
                     if not uploaded_visible:
-                        all_modal_spans = await modal.locator("span:visible, p:visible, div:visible").filter(has_text=".pdf").all_text_contents()
+                        all_modal_spans = await modal.locator(
+                            "span:visible, p:visible, div:visible, a:visible, label:visible"
+                        ).filter(has_text=".pdf").all_text_contents()
                         if any(_resume_name_matches(f.strip(), resume_path) for f in all_modal_spans):
                             uploaded_visible = True
                         else:
@@ -2843,7 +2858,9 @@ class CutshortPlatform(BaseJobPlatform):
                         ":text-is('You don\\'t have any conversations')",
                     ], timeout_ms=10000)
                     if ready is None:
-                        row_count = await panel.locator("div[role='button']").count()
+                        row_count = await panel.locator(
+                            "ul[role='list'] > div[role='button'], div[role='feed'] > div[role='button'], div[role='list'] > div[role='button']"
+                        ).count()
                         if row_count == 0:
                             log.info("cutshort.messages.empty_tab", pending=pending)
                             continue

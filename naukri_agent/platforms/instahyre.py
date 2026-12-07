@@ -1446,6 +1446,9 @@ class InstahyrePlatform(BaseJobPlatform):
         confirmed = False
         try:
             confirmed = await self._verify_target_applied(job)
+            if not confirmed:
+                await human_pause(2500, 3500)
+                confirmed = await self._verify_target_applied(job)
         except Exception as exc:
             log.warning("instahyre.apply.verification_failed", job_id=job.job_id, error=str(exc)[:160])
             confirmed = False

@@ -905,6 +905,24 @@ class ChatbotHandler:
                     await self.close()
                     return result
                 if (
+                    question.kind in {"radio", "select", "checkbox"}
+                    and question.options
+                    and re.search(
+                        r"\b(?:what\s+kind|which\s+kind|type|nature)\s+of\s+disability\b|\bdisability\s+do\s+you\s+have\b",
+                        question.text,
+                        re.I,
+                    )
+                    and not any(
+                        re.search(r"\b(?:none|no\b|not\s+applicable|n/?a|skip|prefer\s+not|don'?t\s+have)\b", o, re.I)
+                        for o in question.options
+                    )
+                ):
+                    result.unfit = "Form requires selecting a disability with no 'None' option"
+                    result.unfit_reason = SkipReason.STUCK_FLOW
+                    log.info("chatbot.impossible_disability_skip", question=question.text[:180])
+                    await self.close()
+                    return result
+                if (
                     question.kind == "text"
                     and question.options
                     and all(" ".join(o.lower().split()) in _SKIP_ONLY_LABELS for o in question.options)

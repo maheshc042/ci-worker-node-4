@@ -1743,5 +1743,107 @@ class TestRun818ResolversAndCutshort(unittest.TestCase):
         )
 
 
+class TestRun899_900ReviewsAndGuards(unittest.IsolatedAsyncioTestCase):
+    """Regression coverage for Run 899/900 (#1119-#1126) answers and guards."""
+
+    def test_run899_900_screening_answers_and_plc_filter(self):
+        from naukri_agent.config import AgentConfig
+        from naukri_agent.core.filters import FilterEngine
+        from naukri_agent.core.models import Job
+
+        cfg = AgentConfig.load()
+        ai_prof = next(p for p in cfg.profiles if p.name == "AI / Python Engineer")
+        fs_prof = next(p for p in cfg.profiles if p.name == "Full Stack / Web Developer")
+        eng = AnswerEngine(
+            kb=[],
+            profile_answers={**cfg.answers, **ai_prof.answers},
+            experience=cfg.experience_for(ai_prof),
+            home_location=cfg.candidate.location,
+            strict=True,
+        )
+
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("Current work Mode ?", "checkbox", ["Remote", "Hybrid", "WFO"])).value,
+            "Remote",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("Are you a Fresher or Experienced?", "radio", ["Fresher", "Experienced"])).value,
+            "Experienced",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("how much you will rate communication out of 10?", "text")).value,
+            "8",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("How many years of experience do you have in Site Reliability Engineering?", "text")).value,
+            "0",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("How many years of experience do you have in GA4?", "text")).value,
+            "0",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("How many years of experience do you have in Data Analysis?", "text")).value,
+            "1",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("How many years of experience do you have in HMI platform?", "text")).value,
+            "0",
+        )
+
+        fe = FilterEngine(fs_prof.filters_for("recommended"))
+        plc_job = Job(
+            job_id="test-plc-hmi",
+            title="Automation Engineer",
+            company="Automation Systems",
+            location="Bengaluru",
+            url="https://example.com",
+            platform="naukri",
+            description="Ensure installation & commissioning, programming of PLC, HMI, VFD, SERVO.",
+        )
+        self.assertFalse(fe.evaluate_detail(plc_job).passed)
+
+    async def test_impossible_disability_radio_marks_unfit_without_review_queue(self):
+        from unittest.mock import AsyncMock, MagicMock, patch
+        from naukri_agent.config import AgentConfig
+        from naukri_agent.core.models import SkipReason
+        from naukri_agent.naukri import chatbot as chatbot_mod
+        from naukri_agent.naukri.chatbot import ChatbotHandler
+
+        cfg = AgentConfig.load()
+        ai_prof = next(p for p in cfg.profiles if p.name == "AI / Python Engineer")
+        eng = AnswerEngine(
+            kb=[],
+            profile_answers={**cfg.answers, **ai_prof.answers},
+            experience=cfg.experience_for(ai_prof),
+            home_location=cfg.candidate.location,
+            strict=True,
+        )
+        bot = ChatbotHandler(
+            page=MagicMock(),
+            answers=eng,
+            policy=MagicMock(),
+            max_questions=3,
+            job_id="reco-test-disability",
+        )
+        bot.close = AsyncMock()
+        bot._current_question = AsyncMock(
+            return_value=ScreeningQuestion(
+                text="What kind of disability do you have?",
+                kind="radio",
+                options=["Low Vision", "Hearing Impairment", "Specific Learning Disabilities"],
+            )
+        )
+
+        on_unanswered = AsyncMock()
+        with patch.object(chatbot_mod, "first_visible", new=AsyncMock(return_value=None)):
+            res = await bot.run(on_unanswered=on_unanswered)
+        self.assertEqual(res.unfit_reason, SkipReason.STUCK_FLOW)
+        self.assertIn("disability", res.unfit.lower())
+        self.assertEqual(res.unanswered, [])
+        on_unanswered.assert_not_awaited()
+        bot.close.assert_awaited_once()
+
+
 if __name__ == "__main__":
     unittest.main()
