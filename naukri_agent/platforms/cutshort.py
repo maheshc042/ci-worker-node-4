@@ -2870,11 +2870,13 @@ class CutshortPlatform(BaseJobPlatform):
                     )
             except TimeoutError:
                 self.questionnaire_stats["incomplete"] = 1
+                self.questionnaire_stats["incomplete_reason"] = f"timeout:{'pending' if pending else 'inbox'}"
                 log.warning("cutshort.messages.time_budget_exhausted", phase="pending" if pending else "inbox")
                 if not pending or (deadline is not None and monotonic() >= deadline):
                     break
             except Exception as exc:
                 self.questionnaire_stats["incomplete"] = 1
+                self.questionnaire_stats["incomplete_reason"] = f"scan_failed:{'pending' if pending else 'inbox'}:{str(exc)[:100]}"
                 log.warning("cutshort.messages.scan_failed", pending=pending, error=str(exc)[:150])
         self.questionnaire_stats["questions"] = len(unanswered)
         log.info("cutshort.messages.done", **self.questionnaire_stats)

@@ -1844,6 +1844,72 @@ class TestRun899_900ReviewsAndGuards(unittest.IsolatedAsyncioTestCase):
         on_unanswered.assert_not_awaited()
         bot.close.assert_awaited_once()
 
+    def test_run902_screening_answers(self):
+        from naukri_agent.config import AgentConfig
+
+        cfg = AgentConfig.load()
+        fs_prof = next(p for p in cfg.profiles if p.name == "Full Stack / Web Developer")
+        eng = AnswerEngine(
+            kb=[],
+            profile_answers={**cfg.answers, **fs_prof.answers},
+            experience=cfg.experience_for(fs_prof),
+            home_location=cfg.candidate.location,
+            strict=True,
+        )
+
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("How many years of experience do you have in Test Complete?", "text")).value,
+            "0",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("How many years of experience do you have in A2A?", "text")).value,
+            "0",
+        )
+        self.assertEqual(
+            eng.resolve(ScreeningQuestion("How many years of work experience do you have with Assertions?", "text")).value,
+            "3",
+        )
+        self.assertEqual(
+            eng.resolve(
+                ScreeningQuestion(
+                    "What is your level of proficiency in English?*",
+                    "select",
+                    ["Select an option", "None", "Conversational", "Professional", "Native or bilingual"],
+                )
+            ).value,
+            "Professional",
+        )
+        self.assertEqual(
+            eng.resolve(
+                ScreeningQuestion(
+                    "Have you independently developed and delivered a software project or feature from initial planning to production deployment?",
+                    "radio",
+                    ["Yes", "No"],
+                )
+            ).value,
+            "Yes",
+        )
+        self.assertEqual(
+            eng.resolve(
+                ScreeningQuestion(
+                    "We will be doing last 5 years of extensive employment references. Please confirm if you are ok with this.",
+                    "radio",
+                    ["Yes", "No"],
+                )
+            ).value,
+            "Yes",
+        )
+        self.assertEqual(
+            eng.resolve(
+                ScreeningQuestion(
+                    "Have you independently managed client interactions, requirement gathering, solution design, and end-to-end application deployment?",
+                    "radio",
+                    ["Yes", "No"],
+                )
+            ).value,
+            "Yes",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

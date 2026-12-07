@@ -2543,13 +2543,21 @@ class LinkedInPlatform(BaseJobPlatform):
                         if await pre_p.count() > 0:
                             fs_legend = (await safe_text(pre_p)).strip()
                 if not fs_legend:
-                    container_p = cb.locator(
-                        "xpath=ancestor::div[contains(@componentkey, 'easyApplyFieldFocus') or contains(@class, 'jobs-easy-apply-form-section__grouping') or contains(@class, 'fb-dash-form-element') or contains(@class, 'jobs-easy-apply-form-element')][1]//*[self::legend or self::p or self::h3 or self::h4 or @role='heading'][1]"
-                    ).first
-                    if await container_p.count() > 0:
-                        cand_text = (await safe_text(container_p)).strip()
-                        if cand_text.lower() not in {"yes", "no", "*"}:
-                            fs_legend = cand_text
+                    container_ps = await cb.locator(
+                        "xpath=ancestor::div[contains(@componentkey, 'easyApplyFieldFocus') or contains(@class, 'jobs-easy-apply-form-section__grouping') or contains(@class, 'fb-dash-form-element') or contains(@class, 'jobs-easy-apply-form-element')][1]//*[self::legend or self::p or self::h3 or self::h4 or @role='heading']"
+                    ).all()
+                    for cand_el in container_ps:
+                        cand_text = (await safe_text(cand_el)).strip()
+                        if not cand_text or cand_text.lower() in {"yes", "no", "*"}:
+                            continue
+                        if re.fullmatch(
+                            r"(?:additional\s+questions|work\s+experience|contact\s+info|resume|voluntary\s+self[-\s]*identification|privacy\s+policy)(?:\s+edit)?",
+                            cand_text,
+                            re.I,
+                        ):
+                            continue
+                        fs_legend = cand_text
+                        break
                 if not fs_legend and cb_label.lower() in {"yes", ""}:
                     try:
                         fs_legend = (await cb.evaluate(
@@ -2558,7 +2566,7 @@ class LinkedInPlatform(BaseJobPlatform):
                             " let sib = node.previousElementSibling;"
                             " while (sib) { const t = (sib.innerText || '').trim().replace(/\\s+/g, ' ');"
                             " if (t.length > 10 && t.toLowerCase() !== 'this field is required'"
-                            " && !/^(?:work\\s+experience|contact\\s+info|resume|additional\\s+questions)\\s+edit\\b/i.test(t)"
+                            " && !/^(?:work\\s+experience|contact\\s+info|resume|additional\\s+questions)(?:\\s+edit)?$/i.test(t)"
                             " && !(sib.querySelectorAll && sib.querySelectorAll('input, select, textarea').length > 1))"
                             " return t.slice(0, 300); sib = sib.previousElementSibling; }"
                             " node = node.parentElement; } return ''; }"

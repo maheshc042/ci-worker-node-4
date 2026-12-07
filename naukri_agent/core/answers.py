@@ -1293,7 +1293,12 @@ class AnswerEngine:
 
     def _resolve_shipped_production_feature(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
         """Resolves shipping production features end-to-end within recent timeframe."""
-        if re.search(r"shipped.*production\s+feature.*end-to-end|end-to-end.*last\s+\d+\s+months?.*seeing\s+it\s+live", text):
+        if re.search(
+            r"shipped.*production\s+feature.*end-to-end"
+            r"|end-to-end.*last\s+\d+\s+months?.*seeing\s+it\s+live"
+            r"|independently\s+(?:developed|built|shipped)\s+and\s+delivered\s+a?\s*(?:software\s+)?(?:project|feature|system|application).*production",
+            text,
+        ):
             return self._fit_to_options("Yes", question, "intent:shipped_production_feature", "intent-map")
         return None
 
@@ -2038,6 +2043,13 @@ class AnswerEngine:
                 _contains_word(low, wanted) or _contains_word(wanted, low)
             ):
                 return ResolvedAnswer(option, pattern, source)
+
+        if wanted in {"fluent", "professional", "proficient", "native or bilingual"}:
+            for alias in ("professional working", "professional", "full professional", "native or bilingual", "fluent", "advanced"):
+                for option in options:
+                    low = _opt_low(option)
+                    if low == alias or _contains_word(low, alias):
+                        return ResolvedAnswer(option, pattern, "option-match-proficiency")
 
         # The candidate's own city comes from config; match any spelling of it
         # that an option uses (e.g. "Bengaluru" answer vs "Bangalore" option).

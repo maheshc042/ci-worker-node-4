@@ -871,7 +871,9 @@ class Orchestrator:
                             if sweep_stats:
                                 self.stats.questionnaire_stats = dict(sweep_stats)
                                 if sweep_stats["unconfirmed"] or sweep_stats["incomplete"]:
-                                    self.stats.errors.append("Cutshort questionnaire sweep had unconfirmed threads or incomplete coverage")
+                                    reason = sweep_stats.get("incomplete_reason") or ""
+                                    suffix = f" ({reason})" if reason else ""
+                                    self.stats.errors.append(f"Cutshort questionnaire sweep had unconfirmed threads or incomplete coverage{suffix}")
                             # Persist every unresolved question. Repository upserts deduplicate repeats.
                             if sweep_unanswered and self.repo is not None:
                                 sweep_profile = self.config.get_unified_cutshort_profile().name
