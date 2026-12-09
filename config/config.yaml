@@ -676,6 +676,8 @@ answers:
   "where do your tests run": "In CI on every build"
   "mention the size of dataset worked on": "10,000- 1 Lac"
   "size of dataset worked on": "10,000- 1 Lac"
+  "please enter your wns employee id": "NA"
+  "wns employee id": "NA"
   "do you have experience handling large volumes of data?": "Yes — indexed and queried 10,000+ vector chunks in Qdrant/pgvector with HNSW and hybrid search, and built asynchronous Redis-queued pipelines for batch document processing and PostgreSQL query optimization."
   # User-confirmed & resume-grounded (#1033, #1035, #1039, #1043, #1044, #1045)
   "how much of your testing is automated today?": "Between 25-60%"
@@ -695,6 +697,20 @@ answers:
   're:building and running production software\?\s*\(looking for 7\+\)': "No"
   "in 2-3 sentences, describe a time you fixed a complex issue in a codebase or tech stack you didn’t know well. how did you approach it, and did you use any ai-assisted tools?": "When troubleshooting intermittent WebSocket disconnects and upstream HTTP 429 spikes in an unfamiliar speech-evaluation pipeline at SahioNext, I systematically traced request metrics and client reconnection logs to isolate unbuffered chunk drops and duplicate concurrent calls. I stabilized the flow with client-side ArrayBuffer buffering, automatic reconnection handshakes, and a Redis-backed rate limiter and semantic cache. I used AI-assisted coding tools for quick syntax lookups and test scaffolding, while owning the profiling and root-cause architecture deterministically."
   're:fixed a complex issue in a codebase or tech stack you didn.t know well': "When troubleshooting intermittent WebSocket disconnects and upstream HTTP 429 spikes in an unfamiliar speech-evaluation pipeline at SahioNext, I systematically traced request metrics and client reconnection logs to isolate unbuffered chunk drops and duplicate concurrent calls. I stabilized the flow with client-side ArrayBuffer buffering, automatic reconnection handshakes, and a Redis-backed rate limiter and semantic cache. I used AI-assisted coding tools for quick syntax lookups and test scaffolding, while owning the profiling and root-cause architecture deterministically."
+  # Remaining Run #903-#910 review resolutions (#1138, #1157-#1160, #1168, #1173-#1180)
+  "street": "Bengaluru, Karnataka"
+  "what is your primary mailing address?": "Bengaluru, Karnataka, India - 560060"
+  "primary mailing address": "Bengaluru, Karnataka, India - 560060"
+  "have you independently managed azure entra id, subscriptions, iam, and access permissions?": "No"
+  "have you configured and managed azure vms, app services, networking, and security?": "Yes"
+  "have you independently managed aws ec2, iam, aws organizations, vpc, and security groups?": "No"
+  "have you worked for network & telecom domain?": "No"
+  "how many years of experience do you have working at product-based startups?": "3"
+  "experience in lambda & sqs?": "No"
+  "can you independently wite first time zero-bug code for complex logic requirement. this role is for complex product engineering": "Yes"
+  "do you enjoy coding complex algorithms and love to attend hachathons. you must be able to enoy the creativity and produce a new concept/logic for a given problem": "Yes"
+  "are your prepared with 100% data strcuture and logic fundamentals to get training in extreemely advance codign and product engineering": "Yes"
+  "are you hard working and dedicated to delviery the best algorithms and code for given complex task as a great problem solver": "Yes"
   # Notice Period & Availability — already exited (LWD was 30/04/2026), so
   # "serving notice" is No and the join window is immediate.
   serving notice: "No"
@@ -1185,14 +1201,14 @@ answers:
   "re:run amazon rds, aurora or dynamodb in production": "No"
   "re:part of an on-call rotation or led production incidents": "No"
   "re:available to work from (?:the )?office": "Yes"
-  "re:azure certified|az-400": "No"
+  "re:azure certified|az-400|az-104|microsoft azure administrator": "No"
   "re:available for a (?:video|virtual|online|in[- ]person|telephonic|phone)(?: or in[- ]person)? interview": "Yes"
   "re:obtained citizenship,? legal permanent resident status or asylum": "No"
   "re:^if\\s+(?:you have (?:previously |ever )?worked|[\"'“]?yes[\"'”]?\\s*,?\\s*(?:please\\s+)?(?:provide|list|specify|explain|mention|state|describe|share|give))\\b(?!.*how many years)": "N/A"
   "re:what is your level of proficiency in english|proficiency in english": "Fluent"
   "re:^country code\\??$": "+91"
   "re:^what certification you have\\??$|do you hold any certifications": "None"
-  "re:gulf experience": "No"
+  "re:gulf experience|gulf driving licen[cs]e": "No"
   "re:debugging automation failures and framework issues": "Yes"
   "re:page object model|\\bpom\\b.*(?:implement|used|framework|pattern)": "Yes"
   "apply to h&m 6/7 pages additional questions here you can find details of our privacy notice.*": "Dismiss"
@@ -1272,6 +1288,8 @@ experience:
     algorithmic trading: 0
     quality assurance: 2
     qa: 2
+    qa engineer: 2
+    software engineer: 2
     dbs: 3
     databases: 3
     helm charts: 1
@@ -1321,6 +1339,10 @@ experience:
     software testing: 3
     test automation: 3
     qa: 3
+    qa engineer: 3
+    software engineer: 3
+    product engineering: 3
+    jira: 2
     devops: 3
     golang: 0
     go: 0
@@ -1506,6 +1528,14 @@ experience:
     test complete: 0
     testcomplete: 0
     a2a: 0
+    rcm: 0
+    apache airflow: 0
+    airflow: 0
+    openshift: 0
+    itil process: 0
+    itil: 0
+    e-commerce integration: 0
+    ecommerce integration: 0
     mysql: 0  # Resumes list PostgreSQL/SQL, not MySQL (change to 1-3 if claiming MySQL tenure)
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------

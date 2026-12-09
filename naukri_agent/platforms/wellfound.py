@@ -1304,8 +1304,9 @@ class WellfoundPlatform(BaseJobPlatform):
             submit_btn = await first_visible(
                 form,
                 [
-                    "button:text-matches('^(Send application|Submit application|Apply)$', 'i')",
+                    "button:text-matches('^(Send application|Submit application|Submit|Apply(?: now)?)$', 'i')",
                     "button[type='submit']",
+                    "input[type='submit']",
                 ],
                 timeout_ms=4000,
             )
@@ -1313,8 +1314,9 @@ class WellfoundPlatform(BaseJobPlatform):
             submit_btn = await first_visible(
                 modal_loc,
                 [
-                    "button:text-matches('^(Send application|Submit application|Apply)$', 'i')",
+                    "button:text-matches('^(Send application|Submit application|Submit|Apply(?: now)?)$', 'i')",
                     "button[type='submit']",
+                    "input[type='submit']",
                 ],
                 timeout_ms=2500,
             )

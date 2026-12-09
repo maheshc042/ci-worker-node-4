@@ -1852,18 +1852,38 @@ class CutshortPlatform(BaseJobPlatform):
         return False
 
     async def _skip_feedback_survey(self) -> bool:
-        survey = await first_visible(
-            self.page, ["text=submit feedback to companies"], timeout_ms=900
-        )
-        if not survey:
-            return False
-        skip_btn = self.page.locator(
-            "button", has_text=re.compile(r"^\s*Skip\s*$", re.I)
-        ).first
-        if await _safe_click(skip_btn):
-            return True
-        log.warning("cutshort.overlay.skip_button_missing")
-        return False
+        skipped = False
+        for _ in range(5):
+            survey = await first_visible(
+                self.page, ["text=submit feedback to companies"], timeout_ms=800
+            )
+            if not survey:
+                break
+            skip_btn = self.page.locator(
+                "#modal-root button:has-text('Skip'), button:has-text('Skip')"
+            ).locator("visible=true").first
+            clicked = await _safe_click(skip_btn)
+            if not clicked:
+                try:
+                    if await skip_btn.count() > 0:
+                        await skip_btn.evaluate("el => el.click()")
+                        clicked = True
+                except Exception:
+                    clicked = False
+            if not clicked:
+                close_icon = self.page.locator("#modal-root div:has(> img[src*='close'])").first
+                try:
+                    if await close_icon.count() > 0:
+                        await close_icon.click(force=True, timeout=1500)
+                        clicked = True
+                except Exception:
+                    pass
+            if not clicked:
+                log.warning("cutshort.overlay.skip_button_missing")
+                break
+            skipped = True
+            await human_pause(500, 900)
+        return skipped
 
     async def fetch_jobs(self, profile: JobProfile, exclude_job_ids: set[str]) -> list[Job]:
         log.info("cutshort.fetch.start", profile=profile.name)
@@ -2213,6 +2233,19 @@ class CutshortPlatform(BaseJobPlatform):
                     await target_btn.evaluate("el => el.click()")
                 await human_pause(1500, 2500)
 
+            # Dismiss post-apply feedback survey if Cutshort intercepted the CTA click.
+            if await self._skip_feedback_survey() and target_btn:
+                try:
+                    mr_txt = await self.page.evaluate("() => (document.querySelector('#modal-root')?.innerText || '').trim()")
+                except Exception:
+                    mr_txt = ""
+                if not mr_txt:
+                    try:
+                        await target_btn.evaluate("el => el.click()")
+                        await human_pause(1200, 2000)
+                    except Exception:
+                        pass
+
             # Check if modal appeared directly from Step 3A CTA click
             modal = await first_visible(
                 self.page,
@@ -2375,6 +2408,8 @@ class CutshortPlatform(BaseJobPlatform):
                         for _ in range(polls):
                             displayed = await modal.locator(
                                 "[class*='sc-d023fd03-8']:visible, "
+                                "div[class*='sc-50ea0c5e']:visible, "
+                                "div:has(> div:text-is('pdf')):visible, "
                                 "div[class*='resume']:visible, "
                                 "div[class*='Resume']:visible, "
                                 "div:has(> svg):has-text('.pdf'):visible, "
@@ -2410,9 +2445,16 @@ class CutshortPlatform(BaseJobPlatform):
                             await selected_resume.wait_for(state="visible", timeout=1000)
                 resume_verified = True
             except Exception as exc:
-                resume_failure_detail = f" ({stage})"
+                loader_vis = False
+                try:
+                    loader_vis = await modal.locator("img[alt='App loader']:visible, img[alt*='loader' i]:visible").count() > 0
+                except Exception:
+                    loader_vis = False
+                resume_failure_detail = f" ({stage}; App loader active/Turnstile wait)" if loader_vis else f" ({stage})"
                 displayed_files = await modal.locator(
                     "[class*='sc-d023fd03-8']:visible, "
+                    "div[class*='sc-50ea0c5e']:visible, "
+                    "div:has(> div:text-is('pdf')):visible, "
                     "div[class*='resume']:visible, "
                     "div[class*='Resume']:visible, "
                     "div:has(> svg):has-text('.pdf'):visible, "
@@ -2797,6 +2839,10 @@ class CutshortPlatform(BaseJobPlatform):
                     pane = self.page.locator("div[class*='sc-259ba717-13']:visible").filter(
                         has=self.page.get_by_text("View full job description", exact=True),
                     )
+                    if isinstance(pane, Locator) and await pane.count() == 0:
+                        pane = self.page.locator(
+                            "div:has(a:text-is('View full job description')):has(:text-is('Got hired')):visible"
+                        ).last
                     href = await pane.get_by_text("View full job description", exact=True).get_attribute(
                         "href", timeout=7000,
                     )
@@ -2824,11 +2870,28 @@ class CutshortPlatform(BaseJobPlatform):
             try:
                 url = f"{base_url}?stage=awaiting" if pending else base_url
                 await self.page.goto(url, wait_until="domcontentloaded", timeout=20000)
+                mr_loc = self.page.locator("#modal-root")
+                if isinstance(mr_loc, Locator) and await mr_loc.count() > 0:
+                    await self._skip_feedback_survey()
+                    if await mr_loc.locator("div:has-text('Submit feedback')").count() > 0:
+                        try:
+                            await self.page.keyboard.press("Escape")
+                            await human_pause(300, 600)
+                        except Exception:
+                            pass
                 if pending:
                     tab = self.page.locator("#tab-awaiting")
-                    await tab.wait_for(state="visible", timeout=8000)
-                    if await tab.get_attribute("aria-selected") != "true":
-                        await tab.click(timeout=3000)
+                    try:
+                        await tab.wait_for(state="visible", timeout=3500)
+                        if await tab.get_attribute("aria-selected") != "true":
+                            await tab.click(timeout=3000)
+                        panel = self.page.locator("#tabpanel-awaiting:visible").first
+                    except Exception:
+                        # Redesigned Cutshort inbox uses accordion lists (#inbox-list-applied)
+                        # instead of #tab-awaiting / #tabpanel-awaiting.
+                        panel = self.page.locator(
+                            "#inbox-list-applied:visible, #tabpanel-awaiting:visible"
+                        ).first
                 else:
                     inbox_tab = self.page.locator(
                         "#tab-inbox, #tab-all, [role='tab']:not(#tab-awaiting), button:has-text('Inbox'), button:has-text('All')"
@@ -2839,10 +2902,19 @@ class CutshortPlatform(BaseJobPlatform):
                                 await inbox_tab.click(timeout=3000)
                     except Exception:
                         pass
-                panel = self.page.locator(
-                    "#tabpanel-awaiting:visible" if pending else
-                    "#tabpanel-inbox:visible, #tabpanel-all:visible, div[role='tabpanel']:not(#tabpanel-awaiting):visible, div[role='tabpanel']:visible"
-                ).first
+                    panel = self.page.locator(
+                        "#tabpanel-inbox:visible, #tabpanel-all:visible, div[role='tabpanel']:not(#tabpanel-awaiting):visible, div[role='tabpanel']:visible, "
+                        "#inbox-list-shortlisted:visible, #inbox-list-applied:visible"
+                    ).first
+                    if isinstance(panel, Locator):
+                        multi_inbox = self.page.locator(
+                            "div:has(> div > #inbox-list-applied):visible, div:has(#inbox-list-applied):has(#inbox-list-shortlisted):visible"
+                        ).last
+                        try:
+                            if await self.page.locator("#tabpanel-inbox:visible, #tabpanel-all:visible, div[role='tabpanel']:visible").count() == 0 and await multi_inbox.count() > 0:
+                                panel = multi_inbox
+                        except Exception:
+                            pass
                 await panel.wait_for(state="visible", timeout=8000)
                 remaining = max(0, phase_deadline - monotonic()) if phase_deadline is not None else None
                 async with asyncio.timeout(remaining):
@@ -2851,6 +2923,8 @@ class CutshortPlatform(BaseJobPlatform):
                         "div[role='feed'] > div[role='button']",
                         "div[role='list'] > div[role='button']",
                         "div[role='button']",
+                        "button[aria-label*='last updated']",
+                        "button:has-text(' at ')",
                         ":text-is('No conversations here.')",
                         ":text-is('No conversations here')",
                         ":text-is('No messages here')",
@@ -2859,7 +2933,7 @@ class CutshortPlatform(BaseJobPlatform):
                     ], timeout_ms=10000)
                     if ready is None:
                         row_count = await panel.locator(
-                            "ul[role='list'] > div[role='button'], div[role='feed'] > div[role='button'], div[role='list'] > div[role='button']"
+                            "ul[role='list'] > div[role='button'], div[role='feed'] > div[role='button'], div[role='list'] > div[role='button'], button[aria-label*='last updated']"
                         ).count()
                         if row_count == 0:
                             log.info("cutshort.messages.empty_tab", pending=pending)
@@ -2916,6 +2990,12 @@ class CutshortPlatform(BaseJobPlatform):
         """Locate the active conversation pane matching (title, company), handling
         anonymized agency threads ('undefined') and whitespace variance."""
         base_pane = self.page.locator("div[class*='sc-259ba717-13']:visible")
+        structural_fallback = False
+        if isinstance(base_pane, Locator) and await base_pane.count() == 0:
+            base_pane = self.page.locator(
+                "div:has(a:text-is('View full job description')):has(:text-is('Got hired')):visible"
+            )
+            structural_fallback = True
         title_pane = base_pane.filter(has=self.page.get_by_text(title, exact=True))
         strict_pane = title_pane.filter(has=self.page.get_by_text(company, exact=True))
         company_low = company.strip().lower()
@@ -2924,11 +3004,22 @@ class CutshortPlatform(BaseJobPlatform):
         matched_pane: Locator | None = None
 
         while monotonic() < pane_deadline:
-            if company_low != "undefined" and await strict_pane.count() > 0:
+            if structural_fallback and await base_pane.count() > 0:
+                if await strict_pane.count() > 0:
+                    cand = strict_pane.last
+                elif await title_pane.count() > 0:
+                    cand = title_pane.last
+                else:
+                    cand = base_pane.last
+                title_pane_cnt = 1
+            else:
+                title_pane_cnt = await title_pane.count()
+                cand = title_pane.first if title_pane_cnt > 0 else None
+
+            if company_low != "undefined" and not structural_fallback and await strict_pane.count() > 0:
                 matched_pane = strict_pane.first
                 break
-            if await title_pane.count() > 0:
-                cand = title_pane.first
+            if cand is not None and title_pane_cnt > 0:
                 info = await cand.evaluate("""el => {
                     const norm = s => (s || '').trim().replace(/\\s+/g, ' ').toLowerCase();
                     const vjd = [...el.querySelectorAll('a[href]')]
@@ -2941,15 +3032,11 @@ class CutshortPlatform(BaseJobPlatform):
                 }""")
                 cur_href = (info or {}).get("href") or ""
                 pane_text = (info or {}).get("text") or ""
-                # Only treat a title-only pane as switched once its href moves
-                # off prev_href (when prev_href was populated) OR company/agency fits.
                 href_switched = (not prev_href) or (bool(cur_href) and cur_href != prev_href)
                 if company_low == "undefined" and unique_row_title and cur_href:
-                    # Pending can preselect the agency conversation. Clicking
-                    # that same uniquely titled row leaves its job link unchanged.
                     matched_pane = cand
                     break
-                if norm_company and norm_company in pane_text and href_switched:
+                if (not norm_company or norm_company in pane_text) and href_switched:
                     matched_pane = cand
                     break
             await asyncio.sleep(0.15)
@@ -2979,6 +3066,12 @@ class CutshortPlatform(BaseJobPlatform):
         *, pending: bool = False, seen_jobs: set[str] | None = None,
     ) -> None:
         rows = panel.locator("ul[role='list'] > div[role='button']")
+        new_inbox_layout = False
+        if isinstance(panel, Locator) and await rows.count() == 0:
+            btn_rows = panel.locator("button[aria-label*='last updated']")
+            if await btn_rows.count() > 0:
+                rows = btn_rows
+                new_inbox_layout = True
         if seen_jobs is None:
             seen_jobs = set()
         at_end = False
@@ -2986,23 +3079,49 @@ class CutshortPlatform(BaseJobPlatform):
         # Use the conversation row's company and full job title, not its changing preview.
         while deadline is None or monotonic() < deadline:
             previous_count = len(processed)
-            batch = await rows.evaluate_all(r"""rows => rows.map((row, domIdx) => {
-                if (!row.getClientRects().length) return null;
-                const normalize = text => text.trim().replace(/\s+/g, ' ');
-                const title = [...row.querySelectorAll('div')].find(
-                    el => el.children.length === 0 && normalize(el.textContent).startsWith('For job ')
-                );
-                const img = row.querySelector("img[alt$=' profile picture']");
-                const rawAlt = img ? (img.getAttribute('alt') || img.alt || '') : '';
-                return {
-                    title: title ? normalize(title.textContent) : '',
-                    company: rawAlt.replace(/ profile picture$/, '').trim(),
-                    alt: rawAlt,
-                    age: row.querySelector('.conversation-date')?.textContent || '',
-                    questionnaire: row.innerText.includes('[Questionnaire]'),
-                    dom_idx: domIdx,
-                };
-            }).filter(Boolean)""")
+            if new_inbox_layout:
+                batch = await rows.evaluate_all(r"""rows => rows.map((row, domIdx) => {
+                    if (!row.getClientRects().length) return null;
+                    const normalize = text => (text || '').trim().replace(/\s+/g, ' ');
+                    const aria = normalize(row.getAttribute('aria-label'));
+                    const m = aria.match(/^(.+?)\s+at\s+(.+?),\s*last updated\s+(.+)$/i);
+                    const rawLines = (row.innerText || '').split('\n').map(normalize).filter(Boolean);
+                    const title = m ? m[1] : (rawLines[0] || '');
+                    let age = m ? m[3] : '';
+                    let company = m ? m[2] : '';
+                    if (!m && rawLines.length >= 2) {
+                        const compLine = rawLines.find(l => l.toLowerCase().startsWith('at ')) || '';
+                        company = compLine.replace(/^at\s+/i, '').trim();
+                        age = rawLines.find(l => l !== title && l !== compLine) || '';
+                    }
+                    return {
+                        title,
+                        company: company || 'undefined',
+                        alt: '',
+                        aria_label: aria,
+                        age,
+                        questionnaire: (row.innerText || '').includes('[Questionnaire]'),
+                        dom_idx: domIdx,
+                    };
+                }).filter(Boolean)""")
+            else:
+                batch = await rows.evaluate_all(r"""rows => rows.map((row, domIdx) => {
+                    if (!row.getClientRects().length) return null;
+                    const normalize = text => text.trim().replace(/\s+/g, ' ');
+                    const title = [...row.querySelectorAll('div')].find(
+                        el => el.children.length === 0 && normalize(el.textContent).startsWith('For job ')
+                    );
+                    const img = row.querySelector("img[alt$=' profile picture']");
+                    const rawAlt = img ? (img.getAttribute('alt') || img.alt || '') : '';
+                    return {
+                        title: title ? normalize(title.textContent) : '',
+                        company: rawAlt.replace(/ profile picture$/, '').trim(),
+                        alt: rawAlt,
+                        age: row.querySelector('.conversation-date')?.textContent || '',
+                        questionnaire: row.innerText.includes('[Questionnaire]'),
+                        dom_idx: domIdx,
+                    };
+                }).filter(Boolean)""")
             for item in batch:
                 if deadline is not None and monotonic() >= deadline:
                     self.questionnaire_stats["incomplete"] = 1
@@ -3068,63 +3187,81 @@ class CutshortPlatform(BaseJobPlatform):
                         except Exception:
                             pass
 
-                    alt_label = item.get("alt") or f"{company} profile picture"
-                    row = rows.filter(has=self.page.get_by_text(title, exact=True)).filter(
-                        has=self.page.get_by_alt_text(alt_label, exact=True),
-                    )
-                    row_count = await row.count() if isinstance(row, Locator) else None
-                    if isinstance(row_count, int):
+                    if new_inbox_layout:
                         prev_href = ""
-                        cur_vjd = self.page.locator("div[class*='sc-259ba717-13']:visible").get_by_text(
-                            "View full job description", exact=True,
-                        ).first
+                        cur_vjd = self.page.locator("a[href*='/job/']:text-is('View full job description'):visible").first
                         try:
                             if await cur_vjd.count() > 0:
                                 prev_href = await cur_vjd.get_attribute("href", timeout=500) or ""
                         except Exception:
                             prev_href = ""
-                        click_target = row
-                        if row_count != 1 and "dom_idx" in item:
-                            indexed = rows.nth(item["dom_idx"])
-                            matches_snapshot = (
-                                await indexed.get_by_text(title, exact=True).count() == 1
-                                and await indexed.get_by_alt_text(alt_label, exact=True).count() == 1
-                            )
-                            if matches_snapshot:
-                                click_target = indexed
-                            else:
-                                raise ValueError("Cutshort conversation row changed before opening")
-                        elif row_count != 1:
-                            raise ValueError("Cutshort conversation row could not be identified uniquely")
-                        unique_row_title = False
-                        if company.lower() == "undefined":
-                            unique_row_title = await rows.filter(
-                                has=self.page.get_by_text(title, exact=True),
-                            ).count() == 1
-                        await click_target.click(timeout=4000)
-                        try:
-                            pane, href = await self._resolve_message_pane(
-                                title, company, prev_href=prev_href, unique_row_title=unique_row_title,
-                                timeout_ms=3000,
-                            )
-                        except ValueError:
-                            # Re-resolve by exact identity before retrying a read-only click.
-                            if await row.count() != 1:
-                                raise
-                            await row.click(timeout=4000)
-                            pane, href = await self._resolve_message_pane(
-                                title, company, prev_href=prev_href, unique_row_title=unique_row_title,
-                            )
-                        if row_count > 1 and (not href or href == prev_href):
-                            raise ValueError("Duplicate Cutshort conversation rows did not resolve to a new job link")
-                    else:
-                        await row.click(timeout=4000)
-                        pane = self.page.locator("div[class*='sc-259ba717-13']:visible").filter(
+                        aria_label = item.get("aria_label") or ""
+                        click_target = rows.filter(
                             has=self.page.get_by_text(title, exact=True),
-                        ).filter(has=self.page.get_by_text(company, exact=True))
-                        href = await pane.get_by_text("View full job description", exact=True).get_attribute(
-                            "href", timeout=6000,
+                        ) if not aria_label else rows.nth(item["dom_idx"])
+                        await click_target.click(timeout=4000)
+                        pane, href = await self._resolve_message_pane(
+                            title, company, prev_href=prev_href, unique_row_title=True, timeout_ms=4000,
                         )
+                        row_count = 1
+                    else:
+                        alt_label = item.get("alt") or f"{company} profile picture"
+                        row = rows.filter(has=self.page.get_by_text(title, exact=True)).filter(
+                            has=self.page.get_by_alt_text(alt_label, exact=True),
+                        )
+                        row_count = await row.count() if isinstance(row, Locator) else None
+                        if isinstance(row_count, int):
+                            prev_href = ""
+                            cur_vjd = self.page.locator("div[class*='sc-259ba717-13']:visible").get_by_text(
+                                "View full job description", exact=True,
+                            ).first
+                            try:
+                                if await cur_vjd.count() > 0:
+                                    prev_href = await cur_vjd.get_attribute("href", timeout=500) or ""
+                            except Exception:
+                                prev_href = ""
+                            click_target = row
+                            if row_count != 1 and "dom_idx" in item:
+                                indexed = rows.nth(item["dom_idx"])
+                                matches_snapshot = (
+                                    await indexed.get_by_text(title, exact=True).count() == 1
+                                    and await indexed.get_by_alt_text(alt_label, exact=True).count() == 1
+                                )
+                                if matches_snapshot:
+                                    click_target = indexed
+                                else:
+                                    raise ValueError("Cutshort conversation row changed before opening")
+                            elif row_count != 1:
+                                raise ValueError("Cutshort conversation row could not be identified uniquely")
+                            unique_row_title = False
+                            if company.lower() == "undefined":
+                                unique_row_title = await rows.filter(
+                                    has=self.page.get_by_text(title, exact=True),
+                                ).count() == 1
+                            await click_target.click(timeout=4000)
+                            try:
+                                pane, href = await self._resolve_message_pane(
+                                    title, company, prev_href=prev_href, unique_row_title=unique_row_title,
+                                    timeout_ms=3000,
+                                )
+                            except ValueError:
+                                # Re-resolve by exact identity before retrying a read-only click.
+                                if await row.count() != 1:
+                                    raise
+                                await row.click(timeout=4000)
+                                pane, href = await self._resolve_message_pane(
+                                    title, company, prev_href=prev_href, unique_row_title=unique_row_title,
+                                )
+                            if row_count > 1 and (not href or href == prev_href):
+                                raise ValueError("Duplicate Cutshort conversation rows did not resolve to a new job link")
+                        else:
+                            await row.click(timeout=4000)
+                            pane = self.page.locator("div[class*='sc-259ba717-13']:visible").filter(
+                                has=self.page.get_by_text(title, exact=True),
+                            ).filter(has=self.page.get_by_text(company, exact=True))
+                            href = await pane.get_by_text("View full job description", exact=True).get_attribute(
+                                "href", timeout=6000,
+                            )
                     job_path = (
                         self._message_job_path(href)
                         if href
@@ -3155,14 +3292,23 @@ class CutshortPlatform(BaseJobPlatform):
                 at_end = False
                 continue
             # Scroll the actual row container. At its end there is no further batch.
-            moved = await rows.count() > 0 and await rows.last.evaluate("""row => {
+            show_more_clicked = False
+            if new_inbox_layout:
+                show_more = panel.locator("button:text-matches('^Show \\\\d+ more$', 'i'):visible").first
+                if await show_more.count() > 0:
+                    try:
+                        await show_more.click(timeout=2000)
+                        show_more_clicked = True
+                    except Exception:
+                        pass
+            moved = show_more_clicked or (await rows.count() > 0 and await rows.last.evaluate("""row => {
                 let box = row.parentElement;
                 while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
                 if (!box) return false;
                 const before = box.scrollTop;
                 box.scrollTop += Math.max(box.clientHeight - 40, 100);
                 return box.scrollTop > before;
-            }""")
+            }"""))
             if not moved and at_end:
                 return
             at_end = not moved

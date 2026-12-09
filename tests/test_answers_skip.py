@@ -786,7 +786,7 @@ class TestRun808AnswerResolutions(unittest.TestCase):
 
     def test_cutshort_resume_pattern_with_counter_suffix(self):
         from pathlib import Path
-        from naukri_agent.platforms.cutshort import _resume_label_pattern, _resume_name_matches
+        from naukri_agent.platforms.cutshort import _resume_name_matches
 
         fs_path = Path("resumes/CV_Mahesh_Chitakoti_2026_1_.pdf")
         for candidate in [
@@ -1731,6 +1731,66 @@ class TestRun818ResolversAndCutshort(unittest.TestCase):
             )).value,
             "No",
         )
+
+        # Regressions (#1125 disability polarity, #1134 BTech/BE, #1135, #1136, #1139, #1140, #1141):
+        self.assertEqual(
+            cfg_engine.resolve(ScreeningQuestion(
+                text="Do you have any kind of disability?", kind="radio", options=["Yes", "No"]
+            )).value,
+            "No",
+        )
+        self.assertEqual(
+            bare_engine.resolve(ScreeningQuestion(
+                text="Are you from a BTech/BE background?", kind="radio", options=["Yes", "No", "Skip this question"]
+            )).value,
+            "Yes",
+        )
+        self.assertEqual(
+            cfg_engine.resolve(ScreeningQuestion(
+                text="Availability/Notice",
+                kind="select",
+                options=["Select an option", "Immediate", "Less than 1 month", "1 month"],
+            )).value,
+            "Immediate",
+        )
+        self.assertEqual(
+            bare_engine.resolve(ScreeningQuestion(
+                text="Nationality", kind="select", options=["Select an option", "Afghanistan", "India", "United States"]
+            )).value,
+            "India",
+        )
+        self.assertEqual(
+            cfg_engine.resolve(ScreeningQuestion(
+                text="How many years of relevant work experience do you have?*",
+                kind="select",
+                options=["Select an option", "Fresher", "1 to 2 years", "2 to 4 years"],
+            )).value,
+            "2 to 4 years",
+        )
+        self.assertEqual(
+            cfg_engine.resolve(ScreeningQuestion(
+                text="How did you hear about this position?*",
+                kind="select",
+                options=["Select an option", "Walk In", "Job Portal", "Others"],
+            )).value,
+            "Job Portal",
+        )
+        self.assertTrue(bool(cfg_engine.resolve(ScreeningQuestion(text="Skill Set", kind="text")).value))
+        # #1145 travel reimbursement benefit select must stay None (never pick 'Select an option')
+        self.assertIsNone(cfg_engine.resolve(ScreeningQuestion(
+            text="Is your travel to the office, the company provided/ reimbursement basis?",
+            kind="select",
+            options=["Select an option", "Company vehicle", "Own Vehicle (reimbursed)", "Own Vehicle (non-reimbursable)"],
+        )))
+        # Location fallback must skip 'Select an option' placeholder
+        self.assertEqual(
+            bare_engine.resolve(ScreeningQuestion(
+                text="Preferred relocation city?",
+                kind="select",
+                options=["Select an option", "Mumbai", "Pune"],
+            )).value,
+            "Mumbai",
+        )
         checklist = cfg_engine.resolve(ScreeningQuestion(
             text="Automation you have written yourself (pick all that apply)",
             kind="checkbox",
@@ -1909,6 +1969,170 @@ class TestRun899_900ReviewsAndGuards(unittest.IsolatedAsyncioTestCase):
             ).value,
             "Yes",
         )
+
+
+class TestRun905_910ReviewsAndCutshortRedesign(unittest.IsolatedAsyncioTestCase):
+    """Regressions for Runs #905-#910 (#1161-#1185, LinkedIn numeric blocks, Cutshort redesigned inbox)."""
+
+    def test_run905_910_answers_and_linkedin_numeric_guards(self):
+        from naukri_agent.config import AgentConfig
+        from naukri_agent.platforms.linkedin import LinkedInPlatform
+
+        cfg = AgentConfig.load()
+        fs_prof = next(p for p in cfg.profiles if "Full Stack" in p.name)
+        ai_prof = next(p for p in cfg.profiles if "AI" in p.name)
+
+        def make_li(prof):
+            eng = AnswerEngine(
+                kb=list(cfg.answers.items()),
+                profile_answers=prof.answers,
+                strict=True,
+                experience=cfg.experience_for(prof),
+                home_location=cfg.candidate.location,
+                job_screening_answers=prof.job_screening_answers,
+            )
+            li = object.__new__(LinkedInPlatform)
+            li.answers = eng
+            li._screening_review = []
+            return eng, li
+
+        ai_eng, ai_li = make_li(ai_prof)
+        fs_eng, fs_li = make_li(fs_prof)
+
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion(
+            "Do you currently hold a valid AZ-104 (Microsoft Azure Administrator Associate) certification?",
+            "radio", ["Yes", "No"],
+        )).value, "No")
+        self.assertEqual(ai_li._resolve_screening(ScreeningQuestion(
+            "What is your preferred pronoun?",
+            "select", ["Select an option", "He/Him", "She/Her", "They/Them", "Prefer not to answer"],
+        )).value, "He/Him")
+        self.assertEqual(ai_li._resolve_screening(ScreeningQuestion(
+            "The interview may be recorded in various formats, including audio, video, and/or transcript, and reviewed by EarnIn’s hiring team for internal evaluation purposes only.",
+            "select", ["Select an option", "I understand and provide consent.", "I do not consent to a recorded interview."],
+        )).value, "I understand and provide consent.")
+        self.assertEqual(ai_li._resolve_screening(ScreeningQuestion(
+            "Have you previously applied to a role at EarnIn?", "radio", ["Yes", "No"],
+        )).value, "No")
+        self.assertEqual(ai_li._resolve_screening(ScreeningQuestion(
+            "Are you currently pursuing a Bachelor's or Master's degree (B.E., B.Tech, M.Tech, or equivalent) in Computer Science, Software Engineering, or a related field from an Indian university?",
+            "radio", ["Yes", "No"],
+        )).value, "No")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion(
+            "Have you completed or are you currently pursuing a Bachelor's degree?",
+            "radio", ["Yes", "No"],
+        )).value, "Yes")
+        self.assertEqual(ai_li._resolve_screening(ScreeningQuestion(
+            "Are you familiar with Python and comfortable working with APIs, data pipelines, or scripting?",
+            "radio", ["Yes", "No"],
+        )).value, "Yes")
+        self.assertEqual(ai_li._resolve_screening(ScreeningQuestion(
+            "Do you have a preferred name you would like to be called?", "text",
+        )).value, "Mahesh")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion(
+            "Do you have a Gulf Driving Licence ?", "radio", ["Yes", "No"],
+        )).value, "No")
+        self.assertEqual(fs_li._resolve_screening(ScreeningQuestion(
+            "Can you able to join immediately?", "radio", ["Yes", "No"],
+        )).value, "Yes")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion(
+            "How many years of experience do you have as Software Engineer ?",
+            "radio", ["No experience", "<3 years", "3-4 years", "4-5 years"],
+        )).value, "3-4 years")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion(
+            "How many years of experience do you have in QA engineer?", "text",
+        )).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion(
+            "How many years of experience do you have in RCM ?",
+            "radio", ["No experience", "<2 years", "2-3 years"],
+        )).value, "No experience")
+        # Multi Recruit SQL years box must not be hijacked by prose list "which backend experience you have?"
+        sql_res = fs_eng.resolve(ScreeningQuestion(
+            "How many years of experience do you have in SQL and backend database testing (SQL queries, joins, DB validation)?",
+            "text",
+        ))
+        self.assertIsNotNone(sql_res)
+        self.assertEqual(sql_res.value, "3")
+        # Programmers.io "What is your experience with Docker and Kubernetes?" (text) must never answer "Yes"
+        k8s_res = ai_eng.resolve(ScreeningQuestion(
+            "What is your experience with Docker and Kubernetes?", "text",
+        ))
+        self.assertTrue(k8s_res is None or k8s_res.value != "Yes")
+        # Remaining resolved reviews (#1138, #1157-#1160, #1168, #1170, #1171, #1173-#1182)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Street", "text")).value, "Bengaluru, Karnataka")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("What is your primary mailing address?", "text")).value, "Bengaluru, Karnataka, India - 560060")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Apache Airflow?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you independently managed Azure Entra ID, subscriptions, IAM, and access permissions?", "radio", ["Yes", "No"])).value, "No")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you configured and managed Azure VMs, App Services, networking, and security?", "radio", ["Yes", "No"])).value, "Yes")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you independently managed AWS EC2, IAM, AWS Organizations, VPC, and security groups?", "radio", ["Yes", "No"])).value, "No")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in JIRA?", "text")).value, "2")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in ITIL Process?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you worked for Network & Telecom Domain?", "radio", ["Yes", "No"])).value, "No")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of work experience do you have with E-Commerce Integration?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have working at product-based startups?", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Experience in lambda & sqs?", "radio", ["Yes", "No"])).value, "No")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Openshift ?", "radio", ["No experience", "<3 years", "3-4 years"])).value, "No experience")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Product Engineering?", "text")).value, "3")
+
+    async def test_cutshort_redesigned_inbox_scan_and_pane_resolution(self):
+        from time import monotonic
+        from unittest.mock import AsyncMock, MagicMock
+        from playwright.async_api import async_playwright
+        from naukri_agent.platforms.cutshort import CutshortPlatform
+
+        html = """<!doctype html><html><body>
+        <div id="inbox-list-applied">
+          <button type="button" aria-label="Product Engineer at JotPsych, last updated Yesterday">
+            <span>Product Engineer</span><span>Yesterday</span><span>at JotPsych</span>
+          </button>
+        </div>
+        <div id="right-wrapper">
+          <div id="pane" class="sc-6abc3e11-3">Select a thread</div>
+        </div>
+        <script>
+        document.querySelector("#inbox-list-applied button").addEventListener("click", () => {
+          document.getElementById("pane").innerHTML = `
+            <div>Product Engineer at JotPsych</div>
+            <a href="https://cutshort.io/job/Product-Engineer-JotPsych-abc">View full job description</a>
+            <button type="button">Got hired</button>
+          `;
+        });
+        </script>
+        </body></html>"""
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            page = await browser.new_page()
+            try:
+                await page.set_content(html)
+                plat = object.__new__(CutshortPlatform)
+                plat.page = page
+                plat.artifacts = MagicMock(dump_html=AsyncMock())
+                plat.questionnaire_stats = dict(
+                    checked=0, submitted=0, already_submitted=0,
+                    stale=0, unknown_age=0, unconfirmed=0, incomplete=0,
+                )
+                opened = []
+
+                async def fake_answer(pane, key, unanswered, expected_questionnaire, **kwargs):
+                    opened.append(key)
+                    return True
+
+                plat._answer_current_chat = fake_answer
+                seen_jobs: set[str] = set()
+                await plat._scan_message_rows(
+                    page.locator("#inbox-list-applied"),
+                    set(),
+                    [],
+                    deadline=monotonic() + 20.0,
+                    pending=True,
+                    seen_jobs=seen_jobs,
+                )
+                self.assertEqual(plat.questionnaire_stats["unconfirmed"], 0)
+                self.assertIn(("JotPsych", "Product Engineer"), opened)
+                self.assertIn("/job/Product-Engineer-JotPsych-abc", seen_jobs)
+            finally:
+                await browser.close()
 
 
 if __name__ == "__main__":

@@ -566,6 +566,10 @@ class AnswerEngine:
             self._resolve_market_compensation,
             self._resolve_external_form_acknowledgement,
             self._resolve_work_schedule,
+            self._resolve_referral_source,
+            self._resolve_nationality,
+            self._resolve_availability_notice,
+            self._resolve_skill_set,
         ):
             hit = intent(text, question)
             if hit is not None:
@@ -774,6 +778,21 @@ class AnswerEngine:
             return None
         if re.search(r"\brate\b.*\b(?:scale|out\s+of)\b|\bon\s+a\s+scale\s+of\b", text):
             return None
+        # Perks/reimbursement questions ("Is your travel to the office, the company provided/ reimbursement basis?")
+        # mention "travel" but ask about company benefits, not candidate willingness.
+        if re.search(
+            r"\b(?:reimburs\w*|company\s+provided|vehicle|benefits?|perks?|encashment|paid\s+leaves?|meals?)\b",
+            text,
+        ):
+            return None
+        # Skill questions ("familiar with Python and comfortable working with APIs...")
+        # must reach _resolve_experienced_yes / _resolve_skill_absence instead of falling
+        # into generic willingness_affirmative (which LinkedIn blocks as unverified).
+        if not re.search(
+            r"\b(?:relocat\w*|travel|shift|night|weekend|office|hybrid|remote|onsite|wfo|contract\w*|consent|agree|terms|notice)\b",
+            text,
+        ) and self._resolve_experienced_yes(text, question) is not None:
+            return None
         if not _WILLINGNESS_INTENT.search(text) or _NEGATIVE_QUESTIONS.search(text):
             return None
 
@@ -867,13 +886,21 @@ class AnswerEngine:
                 "not", "unwilling", "cannot", "can't", "cant", "none",
                 "neither", "no", "never", "nope", "false",
             }
-            for opt in _opts:
-                if self._polarity(_normalise(opt)) is False:
-                    continue
-                if _tokenise(opt) & _reloc_neg:
-                    continue
-                log.info("answers.willingness_location_fallback", selected=opt, question=question.text[:70])
-                return ResolvedAnswer(opt, "intent:willingness_location_fallback", "intent-map")
+            _placeholder_opt = re.compile(
+                r"^(?:select(?:\s+an?\s+option|\s+one)?|choose(?:\s+an?\s+option)?|please\s+select|--+|none\s+selected)$",
+                re.IGNORECASE,
+            )
+            if re.search(r"\b(?:relocat\w*|location|city|cities|work\s+from|place|office|hybrid|remote|onsite|wfo)\b", text):
+                for opt in _opts:
+                    opt_clean = opt.strip()
+                    if not opt_clean or _placeholder_opt.match(opt_clean):
+                        continue
+                    if self._polarity(_normalise(opt)) is False:
+                        continue
+                    if _tokenise(opt) & _reloc_neg:
+                        continue
+                    log.info("answers.willingness_location_fallback", selected=opt, question=question.text[:70])
+                    return ResolvedAnswer(opt, "intent:willingness_location_fallback", "intent-map")
 
             # No relocation city is ever invented: without an explicit match the
             # question routes to human review via the strict gate below.
@@ -893,6 +920,13 @@ class AnswerEngine:
         # "Python, TypeScript, ...") hijacks the years box via token overlap
         # (run 569 #66: years-with-Python answered with a language list).
         tenure_q = bool(_EXPERIENCE_INTENT.search(text))
+        numeric_tenure_q = bool(
+            re.search(
+                r"\b(?:how\s+(?:many|much)\s+(?:years?|yrs?|months?)|number\s+of\s+(?:years?|months?))\b",
+                text,
+            )
+            and not re.match(r"^(?:do|are|have|did)\b", text)
+        )
         _non_tenure_pat = re.compile(
             r"experienc|years?|yrs?|knowledge|expertise|tenure", re.IGNORECASE
         )
@@ -926,6 +960,16 @@ class AnswerEngine:
             ):
                 continue
             if tenure_q and not _non_tenure_pat.search(entry.pattern):
+                continue
+            if (
+                numeric_tenure_q
+                and entry.regex is None
+                and entry.pattern.rstrip(" ?") != text.rstrip(" ?")
+                and not _NUMBER.search(str(entry.answer or ""))
+                and "less than" not in (entry.answer or "").lower()
+                and "no experience" not in (entry.answer or "").lower()
+                and "fresher" not in (entry.answer or "").lower()
+            ):
                 continue
             if tenure_q and any(not _contains_word(entry.pattern, skill) for skill in named_zero_skills):
                 continue
@@ -1123,6 +1167,20 @@ class AnswerEngine:
         return None
 
     def _resolve_gender(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        if re.search(r"\bpronouns?\b", text):
+            pronoun = (
+                "He/Him"
+                if self.candidate_gender.lower().startswith("m")
+                else ("She/Her" if self.candidate_gender.lower().startswith("f") else "Prefer not to answer")
+            )
+            return self._fit_to_options(pronoun, question, "intent:pronoun", "intent-map")
+        if not question.options and re.search(
+            r"\bpreferred\s+(?:first\s+)?name\b|\bname\s+you\s+would\s+like\s+to\s+be\s+called\b",
+            text,
+        ):
+            fn = next((e for e in self.entries if e.pattern == "first name" and e.answer), None)
+            if fn is not None:
+                return ResolvedAnswer(fn.answer, "intent:preferred_name", fn.source)
         if re.search(r"\bgender\b", text):
             return self._fit_to_options(self.candidate_gender, question, "intent:gender", "intent-map")
         return None
@@ -1172,6 +1230,11 @@ class AnswerEngine:
         )
         if prior_interview:
             return self._fit_to_options("No", question, "intent:prior_interview", "intent-map")
+        if re.search(
+            r"\bpreviously\s+applied\s+(?:to|for|at)\b|\bapplied\s+(?:to|at|for)\s+.*?\bbefore\b",
+            text,
+        ):
+            return self._fit_to_options("No", question, "intent:prior_application", "intent-map")
         if not re.search(
             r"\b(?:employed\s+(?:with|by|at|in)|worked\s+(?:with|by|at|for)|work\s+for)\b|"
             r"\b(?:ex|former)[-\s]+employee\b",
@@ -1258,7 +1321,14 @@ class AnswerEngine:
             return self._fit_to_options("Confirmed", question, "intent:confirmed", "intent-map")
         if re.search(r"^\s*not\s+applicable\s*$", text) or re.search(r"\bnot\s+applicable\b", text):
             return self._fit_to_options("Not Applicable", question, "intent:not_applicable", "intent-map")
-        if re.search(r"\b(?:i\s*consent|consent\s+to|agree\s+to\s+terms)\b", text):
+        if re.search(r"\b(?:i\s*consent|consent\s+to|agree\s+to\s+terms|understand\s+and\s+provide\s+consent|provide\s+consent)\b", text) or (
+            re.search(r"\b(?:interview|session)\s+may\s+be\s+recorded\b", text)
+            and any("consent" in o.lower() for o in (question.options or []))
+        ):
+            if any("understand and provide consent" in o.lower() for o in (question.options or [])):
+                hit = self._fit_to_options("I understand and provide consent", question, "intent:consent", "intent-map")
+                if hit is not None:
+                    return hit
             return self._fit_to_options("I consent", question, "intent:consent", "intent-map") or self._fit_to_options("Yes", question, "intent:consent", "intent-map")
         if re.search(r"\b(?:allowing\s+.*to\s+contact\s+me|contact\s+me\s+about\s+future\s+(?:job\s+)?opportunities)\b", text):
             return self._fit_to_options("Yes", question, "intent:contact_consent", "intent-map")
@@ -1326,7 +1396,13 @@ class AnswerEngine:
         return None
 
     def _resolve_joining_date(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
-        """Resolves earliest available joining date (candidate is available immediately / 0 days notice)."""
+        """Resolves earliest available joining date or immediate-join availability."""
+        if question.options and re.search(
+            r"\b(?:can|are)\s+you\s+(?:able\s+to\s+)?join\s+(?:immediately|asap|right\s+away)\b|"
+            r"\bable\s+to\s+join\s+immediately\b",
+            text,
+        ):
+            return self._fit_to_options("Yes", question, "intent:joining_date", "intent-map")
         if re.search(r"\bearliest\s+(?:available\s+)?joining\s+date\b|\bjoining\s+date\b", text):
             from datetime import datetime
             today_str = datetime.now().strftime("%d/%m/%Y")
@@ -1388,6 +1464,63 @@ class AnswerEngine:
             text,
         ):
             return self._fit_to_options("Yes", question, "intent:work_schedule_6day", "intent-map")
+        return None
+
+    def _resolve_referral_source(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Resolve 'How did you hear about this position?' against portal/source options."""
+        if not re.search(r"\bhow\s+did\s+you\s+hear\s+about\b|\bsource\s+of\s+application\b", text):
+            return None
+        for preferred in ("LinkedIn", "Job Portal", "Job Board", "Online", "Career Site", "Others"):
+            fitted = self._fit_to_options(preferred, question, "intent:referral_source", "intent-map")
+            if fitted is not None and (not question.options or preferred.lower() in fitted.value.lower()):
+                return fitted
+        return None
+
+    def _resolve_nationality(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Resolve standalone Nationality / Country of Citizenship questions."""
+        if not re.fullmatch(r"(?:what\s+is\s+(?:your\s+)?)?nationality[ ?!*]*", text):
+            return None
+        for candidate_val in ("India", "Indian"):
+            fitted = self._fit_to_options(candidate_val, question, "intent:nationality", "intent-map")
+            if fitted is not None and (not question.options or candidate_val.lower() in fitted.value.lower()):
+                return fitted
+        return None
+
+    def _resolve_availability_notice(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Resolve compact 'Availability/Notice' selectors to Immediate / 0 days."""
+        if not re.fullmatch(r"availability\s*/?\s*notice(?:\s*period)?[ ?!*]*", text):
+            return None
+        notice = next((e for e in self.entries if e.pattern == "notice period"), None)
+        is_immediate = notice is None or bool(re.fullmatch(r"0\s*(?:days?)?|immediate(?:ly)?", _normalise(notice.answer)))
+        if not is_immediate and notice is not None:
+            return self._fit_to_options(notice.answer, question, "notice:availability", notice.source)
+        for cand in ("Immediate", "Immediately", "0 days"):
+            fitted = self._fit_to_options(cand, question, "intent:availability_immediate", "intent-map")
+            if fitted is not None and (not question.options or cand.lower() in fitted.value.lower()):
+                return fitted
+        return None
+
+    def _resolve_skill_set(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Resolve generic 'Skill Set' text fields from configured technical skills."""
+        if question.options or not re.fullmatch(r"(?:your\s+)?(?:skill\s*set|key\s*skills?|technical\s*skills?)[ ?!*]*", text):
+            return None
+        preferred_patterns = (
+            "skill set",
+            "top technical skills",
+            "please list down the technical skills you have exposure to",
+            "technical skills",
+            "key skills",
+        )
+        for pat in preferred_patterns:
+            top = next((e for e in self.entries if e.pattern == pat and e.answer), None)
+            if top is not None:
+                return ResolvedAnswer(top.answer, "intent:skill_set", top.source)
+        fallback = next(
+            (e for e in self.entries if e.regex is None and "technical skills you have exposure to" in e.pattern and e.answer),
+            None,
+        )
+        if fallback is not None:
+            return ResolvedAnswer(fallback.answer, "intent:skill_set", fallback.source)
         return None
 
     def _resolve_skill_checklist(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
@@ -1476,10 +1609,12 @@ class AnswerEngine:
         # to the tenure-number stage below, never to a Yes/No answer.
         if re.search(r"\bhow\s+(many|much|long)\b|\bnumber\s+of\s+", text):
             return None
+        if not question.options and re.match(r"^\s*(?:what|tell\s+us\s+what)\s+(?:is|are)\s+your\s+experience\b", text):
+            return None
         if re.search(r"\bci\s*/\s*cd\s+pipelines?\b", text) and re.search(r"\b(?:built|maintained|deployed|created)\b", text):
             return self._fit_to_options("Yes", question, "intent:cicd_pipelines", "intent-map")
         m = re.search(
-            r"\bexperienc(?:ed|e)\s+(?:in|with|on)\s+(.+?)\s*\??$",
+            r"\b(?:experienc(?:ed|e)\s+(?:in|with|on)|familiar\s+with|comfortable\s+(?:working\s+)?with)\s+(.+?)\s*\??$",
             text,
         )
         if not m and not re.search(
@@ -1781,14 +1916,23 @@ class AnswerEngine:
             return fit_years(value, f"experience:{longest}")
 
         # A matching job title cannot establish unlisted skill or role tenure.
-        # Only a generic total-experience question can use the configured total.
+        # Only a generic total-experience or standalone "relevant work experience"
+        # question (naming no unlisted skill) can use the configured figure.
         if re.fullmatch(
             r"(?:how (?:many|much) (?:years?|yrs?|months?) (?:of )?)?"
+            r"(?:relevant\s+)?"
             r"(?:work |professional |overall |total )?(?:experience|exp)"
-            r"(?: do you have)?[ ?]*",
+            r"(?: do you(?: currently)? have)?[ ?!*]*",
             text,
-        ) and config.total_years is not None:
-            return fit_years(config.total_years, "experience:total")
+        ):
+            if "relevant" in text:
+                rel = next((e for e in self.entries if e.pattern == "relevant experience" and e.answer), None)
+                if rel is not None:
+                    num = _NUMBER.search(rel.answer)
+                    if num:
+                        return fit_years(float(num.group()), "experience:relevant")
+            if config.total_years is not None:
+                return fit_years(config.total_years, "experience:total")
         return None
 
     def _configured_ctc(self, which: str) -> float | None:
@@ -1886,11 +2030,21 @@ class AnswerEngine:
         generic degree questions resolve Yes.
         """
         if not re.search(
-            r"\b(bachelor'?s?|master'?s?|mba|b\.?\s*e\b|b\.?\s*tech|m\.?\s*tech|degree|graduat\w+)\b",
+            r"\b(bachelor'?s?|master'?s?|mba|b\.?\s*e\b|b\.?\s*tech|btech|m\.?\s*tech|degree|graduat\w+)\b",
             text,
         ):
             return None
-        if not re.search(
+        if re.search(r"\bcurrently\s+pursuing\b", text) and not re.search(
+            r"\bcomplet(?:ed|ing)\s+or\s+(?:are\s+(?:you\s+)?)?currently\s+pursuing\b|\bcompleted\b",
+            text,
+        ):
+            fitted = self._fit_to_options("No", question, "intent:education_not_pursuing", "intent-map")
+            if fitted is not None:
+                log.info("answers.education_not_pursuing", question=question.text[:100])
+                return fitted
+            return None
+        is_bg_check = bool(re.search(r"\bfrom\s+a?\s*(?:b\.?\s*tech|btech|b\.?\s*e\b|engineering)\b.*\bbackground\b", text))
+        if not is_bg_check and not re.search(
             r"\b(complet\w*|finish\w*|earn\w*|obtain\w*|hold\w*|passed|have\s+(?:you\s+)?(?:completed|earned|finished))\b",
             text,
         ):
@@ -2236,11 +2390,18 @@ class AnswerEngine:
 
     @staticmethod
     def _polarity(text: str) -> bool | None:
-        tokens = re.findall(r"[a-z']+", text.strip().lower())
+        tokens = re.findall(r"[a-z']+", text.strip().lower().replace("\u2019", "'"))
         if not tokens:
             return None
 
-        if any(w in ("no", "nope", "never", "false", "cannot", "can't", "cant", "unwilling", "unavailable", "disagree", "not") for w in tokens):
+        if any(
+            w in (
+                "no", "nope", "never", "false", "none", "cannot", "can't", "cant",
+                "unwilling", "unavailable", "disagree", "not",
+                "don't", "dont", "doesn't", "doesnt", "haven't", "havent", "hasn't", "hasnt",
+            )
+            for w in tokens
+        ):
             return False
         if any(w in YES_TOKENS for w in tokens):
             return True
