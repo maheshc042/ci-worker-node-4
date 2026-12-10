@@ -1324,8 +1324,8 @@ class TestCutshortUnifiedConfiguration(unittest.TestCase):
             text = f"{title}".lower()
             is_ai = any(k in text for k in ["ai", "llm", "genai", "gpt", "machine learning", "ml", "rag", "agent", "prompt", "nlp", "chatbot", "fastapi"])
             self.assertTrue(is_ai, f"{title} should be recognized as AI job")
-            rel_path = "resumes/CV_Mahesh_Chitakoti_2026.pdf" if is_ai else "resumes/CV_Mahesh_Chitakoti_2026_1_.pdf"
-            self.assertEqual(rel_path, "resumes/CV_Mahesh_Chitakoti_2026.pdf")
+            rel_path = "resumes/Mahesh_Chitakoti_AI_Engineer.pdf" if is_ai else "resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf"
+            self.assertEqual(rel_path, "resumes/Mahesh_Chitakoti_AI_Engineer.pdf")
             self.assertTrue((PROJECT_ROOT / rel_path).exists())
 
         fs_titles = [
@@ -1339,8 +1339,8 @@ class TestCutshortUnifiedConfiguration(unittest.TestCase):
             text = f"{title}".lower()
             is_ai = any(k in text for k in ["ai", "llm", "genai", "gpt", "machine learning", "ml", "rag", "agent", "prompt", "nlp", "chatbot", "fastapi"])
             self.assertFalse(is_ai, f"{title} should be recognized as Full Stack job")
-            rel_path = "resumes/CV_Mahesh_Chitakoti_2026.pdf" if is_ai else "resumes/CV_Mahesh_Chitakoti_2026_1_.pdf"
-            self.assertEqual(rel_path, "resumes/CV_Mahesh_Chitakoti_2026_1_.pdf")
+            rel_path = "resumes/Mahesh_Chitakoti_AI_Engineer.pdf" if is_ai else "resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf"
+            self.assertEqual(rel_path, "resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf")
             self.assertTrue((PROJECT_ROOT / rel_path).exists())
 
     def test_linkedin_per_profile_queries(self):
@@ -2365,9 +2365,9 @@ class TestResumeGate(unittest.IsolatedAsyncioTestCase):
         o = Orchestrator.__new__(Orchestrator)
         o.account_key = account
         o.config = SimpleNamespace(profiles=[
-            SimpleNamespace(enabled=True, resume_file="resumes/CV_Mahesh_Chitakoti_2026.pdf",
+            SimpleNamespace(enabled=True, resume_file="resumes/Mahesh_Chitakoti_AI_Engineer.pdf",
                             account="primary"),
-            SimpleNamespace(enabled=True, resume_file="resumes/CV_Mahesh_Chitakoti_2026_1_.pdf",
+            SimpleNamespace(enabled=True, resume_file="resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf",
                             account="secondary"),
         ])
         return o
@@ -2397,7 +2397,7 @@ class TestResumeGate(unittest.IsolatedAsyncioTestCase):
 
         mgr = MagicMock()
         mgr.current_resume_name = AsyncMock(
-            return_value="CV_Mahesh_Chitakoti_2026_1_.pdf")
+            return_value="Mahesh_Chitakoti_FullStack_Engineer.pdf")
         with (
             patch("naukri_agent.naukri.resume.ResumeManager", return_value=mgr),
             self.assertRaises(FatalAgentError),
@@ -2409,7 +2409,7 @@ class TestResumeGate(unittest.IsolatedAsyncioTestCase):
 
         mgr = MagicMock()
         mgr.current_resume_name = AsyncMock(
-            return_value="CV_Mahesh_Chitakoti_2026.pdf")
+            return_value="Mahesh_Chitakoti_AI_Engineer.pdf")
         with patch("naukri_agent.naukri.resume.ResumeManager", return_value=mgr):
             await self._orc("primary")._verify_active_resume(MagicMock())
 
@@ -7092,10 +7092,9 @@ class TestCutshortMessagesSweep(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(py_track, "AI / Python Engineer", f"Failed for {py_title}")
 
         # Pure web / frontend / fullstack roles without Python/AI map to Full Stack
-        _, fs_track = _track_resume_for(Job("cutshort-fs", "FullStack Developer", "Ex", "https://cutshort.io/job/ex"))
+        full_stack, fs_track = _track_resume_for(Job("cutshort-fs", "FullStack Developer", "Ex", "https://cutshort.io/job/ex"))
         self.assertEqual(fs_track, "Full Stack Engineer")
 
-        full_stack = path.with_stem(path.stem + "_1_")
         self.assertTrue(_resume_label_pattern(full_stack).fullmatch(full_stack.stem + "_X9aB.pdf"))
         self.assertTrue(_resume_label_pattern(full_stack).fullmatch(full_stack.stem.rstrip("_") + "_X9aB"))
         self.assertIsNone(_resume_label_pattern(path).fullmatch(full_stack.stem.rstrip("_") + "_X9aB"))

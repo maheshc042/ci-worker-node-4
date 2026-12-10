@@ -353,16 +353,16 @@ class TestArchivedMandatoryRequirements(unittest.TestCase):
 
         from naukri_agent.platforms.cutshort import _resume_name_matches
 
-        fs_path = Path("resumes/CV_Mahesh_Chitakoti_2026_1_.pdf")
-        ai_path = Path("resumes/CV_Mahesh_Chitakoti_2026.pdf")
+        fs_path = Path("resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf")
+        ai_path = Path("resumes/Mahesh_Chitakoti_AI_Engineer.pdf")
 
         # File with size indicator
-        self.assertTrue(_resume_name_matches("CV_Mahesh_Chitakoti_2026_1_.pdf (1.2 MB)", fs_path))
-        self.assertFalse(_resume_name_matches("CV_Mahesh_Chitakoti_2026_1_.pdf (1.2 MB)", ai_path))
+        self.assertTrue(_resume_name_matches("Mahesh_Chitakoti_FullStack_Engineer.pdf (1.2 MB)", fs_path))
+        self.assertFalse(_resume_name_matches("Mahesh_Chitakoti_FullStack_Engineer.pdf (1.2 MB)", ai_path))
 
         # AI file with size indicator
-        self.assertTrue(_resume_name_matches("CV_Mahesh_Chitakoti_2026.pdf (1.1 MB)", ai_path))
-        self.assertFalse(_resume_name_matches("CV_Mahesh_Chitakoti_2026.pdf (1.1 MB)", fs_path))
+        self.assertTrue(_resume_name_matches("Mahesh_Chitakoti_AI_Engineer.pdf (1.1 MB)", ai_path))
+        self.assertFalse(_resume_name_matches("Mahesh_Chitakoti_AI_Engineer.pdf (1.1 MB)", fs_path))
 
     def test_run857_858_review_questions_and_declarative_bullets_resolved(self):
         config = AgentConfig.load()

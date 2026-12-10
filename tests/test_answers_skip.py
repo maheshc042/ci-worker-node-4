@@ -506,10 +506,10 @@ class TestTitleDevAndEngineeringEquivalence(unittest.TestCase):
     def test_cutshort_resume_pattern_extended_suffix(self):
         from pathlib import Path
         from naukri_agent.platforms.cutshort import _resume_label_pattern
-        fs_path = Path("resumes/CV_Mahesh_Chitakoti_2026_1_.pdf")
-        ai_path = Path("resumes/CV_Mahesh_Chitakoti_2026.pdf")
-        self.assertIsNotNone(_resume_label_pattern(fs_path).fullmatch("CV_Mahesh_Chitakoti_2026_1_X9aB1234.pdf"))
-        self.assertIsNone(_resume_label_pattern(ai_path).fullmatch("CV_Mahesh_Chitakoti_2026_1_X9aB1234.pdf"))
+        fs_path = Path("resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf")
+        ai_path = Path("resumes/Mahesh_Chitakoti_AI_Engineer.pdf")
+        self.assertIsNotNone(_resume_label_pattern(fs_path).fullmatch("Mahesh_Chitakoti_FullStack_Engineer_X9aB1234.pdf"))
+        self.assertIsNone(_resume_label_pattern(ai_path).fullmatch("Mahesh_Chitakoti_FullStack_Engineer_X9aB1234.pdf"))
 
 
 class TestRun758FilterFixes(unittest.TestCase):
@@ -788,13 +788,13 @@ class TestRun808AnswerResolutions(unittest.TestCase):
         from pathlib import Path
         from naukri_agent.platforms.cutshort import _resume_name_matches
 
-        fs_path = Path("resumes/CV_Mahesh_Chitakoti_2026_1_.pdf")
+        fs_path = Path("resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf")
         for candidate in [
-            "CV_Mahesh_Chitakoti_2026_1_.pdf",
-            "CV_Mahesh_Chitakoti_2026_1__1.pdf",
-            "CV_Mahesh_Chitakoti_2026_1_1.pdf",
-            "CV_Mahesh_Chitakoti_2026_1_ab12.pdf",
             "Mahesh_Chitakoti_FullStack_Engineer.pdf",
+            "Mahesh_Chitakoti_FullStack_Engineer_1.pdf",
+            "Mahesh_Chitakoti_FullStack_Engineer__1.pdf",
+            "Mahesh_Chitakoti_FullStack_Engineer_ab12.pdf",
+            "Mahesh_Chitakoti_FullStack_Engineer (1).pdf",
         ]:
             self.assertTrue(_resume_name_matches(candidate, fs_path), f"Failed to match {candidate}")
 
@@ -1231,18 +1231,18 @@ class TestCutshortResumeVerification(unittest.TestCase):
         from pathlib import Path
         from naukri_agent.platforms.cutshort import _is_candidate_resume, _resume_name_matches
 
-        fs_path = Path("resumes/CV_Mahesh_Chitakoti_2026_1_.pdf")
-        ai_path = Path("resumes/CV_Mahesh_Chitakoti_2026.pdf")
+        fs_path = Path("resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf")
+        ai_path = Path("resumes/Mahesh_Chitakoti_AI_Engineer.pdf")
 
         # Candidate's uploaded resume with Cutshort suffix
-        displayed_on_cutshort = "CV_Mahesh_Chitakoti_2026_3XGe"
+        displayed_on_cutshort = "Mahesh_Chitakoti_AI_Engineer_3XGe"
         self.assertTrue(_is_candidate_resume(displayed_on_cutshort))
         self.assertTrue(_resume_name_matches(displayed_on_cutshort, ai_path))
         self.assertTrue(_resume_name_matches(displayed_on_cutshort, fs_path))
 
         # Check other variations
-        self.assertTrue(_is_candidate_resume("CV_Mahesh_Chitakoti_2026_1__6Lth"))
-        self.assertTrue(_resume_name_matches("CV_Mahesh_Chitakoti_2026_1__6Lth", fs_path))
+        self.assertTrue(_is_candidate_resume("Mahesh_Chitakoti_FullStack_Engineer_6Lth"))
+        self.assertTrue(_resume_name_matches("Mahesh_Chitakoti_FullStack_Engineer_6Lth", fs_path))
 
         # Other candidate should NOT match
         self.assertFalse(_is_candidate_resume("John_Doe_Resume_2026"))
@@ -2133,6 +2133,68 @@ class TestRun905_910ReviewsAndCutshortRedesign(unittest.IsolatedAsyncioTestCase)
                 self.assertIn("/job/Product-Engineer-JotPsych-abc", seen_jobs)
             finally:
                 await browser.close()
+
+
+class TestRun913_914ReviewsAndFixes(unittest.TestCase):
+    """Regression coverage for Run 913/914 (#1186-#1204) screening questions."""
+
+    def test_run913_914_all_pending_questions_resolved(self):
+        from naukri_agent.config import AgentConfig
+
+        cfg = AgentConfig.load()
+        ai_prof = next(p for p in cfg.profiles if p.name == "AI / Python Engineer")
+        fs_prof = next(p for p in cfg.profiles if p.name == "Full Stack / Web Developer")
+        ai_eng = AnswerEngine(
+            kb=[],
+            profile_answers={**cfg.answers, **ai_prof.answers},
+            experience=cfg.experience_for(ai_prof),
+            home_location=cfg.candidate.location,
+            strict=True,
+        )
+        fs_eng = AnswerEngine(
+            kb=[],
+            profile_answers={**cfg.answers, **fs_prof.answers},
+            experience=cfg.experience_for(fs_prof),
+            home_location=cfg.candidate.location,
+            strict=True,
+        )
+
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Do you have an understanding of AWS services such as EC2, ECS, RDS or S3 and CI/CD pipelines?", "radio", ["Yes", "No"])).value, "Yes")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of Playright automation experience do you have ?", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of work experience do you have with Distributed Systems?", "text")).value, "2")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Are you willing on contract as this is a contractual role", "radio", ["Yes", "No"])).value, "Yes")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Are you fluent in both English and Hindi", "text")).value, "Yes")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in L2 Production Support?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in SDET?", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in SDET?", "text")).value, "3")
+        self.assertEqual(
+            ai_eng.resolve(ScreeningQuestion(
+                "How many years of experience do Are you an ex-Infosys employee? If Yes: Please provide your Infosys Employee ID, If No: Mention NA",
+                "text",
+            )).value,
+            "NA",
+        )
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion(
+                'If you answered "Yes" to either question, will you continue these roles if employed by Ivanti?',
+                "radio",
+                ["Yes", "No"],
+            )).value,
+            "No",
+        )
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many E's are in 17?", "text")).value, "4")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in JSON?", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Groovy?", "text")).value, "0")
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion(
+                "How many years of experience do you have in Trading Platform ?",
+                "checkbox",
+                ["No experience", "<2 years", "2-3 years", "3-4 years", ">4 years"],
+            )).value,
+            "No experience",
+        )
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Is your current role backend heavy ?", "radio", ["Yes", "No"])).value, "Yes")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Test Case Design?", "text")).value, "3")
 
 
 if __name__ == "__main__":

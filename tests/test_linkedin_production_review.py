@@ -35,13 +35,13 @@ class TestLinkedInAttachmentAndFacts(unittest.TestCase):
         platform.config = AgentConfig.load()
         platform.account = MagicMock(key='primary')
         _, path = platform._resume_for_role('Full Stack / Web Developer', 'Python Developer')
-        self.assertEqual(Path(path).name, 'CV_Mahesh_Chitakoti_2026.pdf')
+        self.assertEqual(Path(path).name, 'Mahesh_Chitakoti_AI_Engineer.pdf')
         _, path = platform._resume_for_role('Full Stack / Web Developer', 'Retail Software Engineer')
-        self.assertEqual(Path(path).name, 'CV_Mahesh_Chitakoti_2026_1_.pdf')
+        self.assertEqual(Path(path).name, 'Mahesh_Chitakoti_FullStack_Engineer.pdf')
 
     def test_campaign_attachment_uses_configured_track(self):
-        self.assertEqual(_get_resume_path('AI / Python Engineer', Path('resumes')).name, 'CV_Mahesh_Chitakoti_2026.pdf')
-        self.assertEqual(_get_resume_path('Full Stack Engineer', Path('resumes')).name, 'CV_Mahesh_Chitakoti_2026_1_.pdf')
+        self.assertEqual(_get_resume_path('AI / Python Engineer', Path('resumes')).name, 'Mahesh_Chitakoti_AI_Engineer.pdf')
+        self.assertEqual(_get_resume_path('Full Stack Engineer', Path('resumes')).name, 'Mahesh_Chitakoti_FullStack_Engineer.pdf')
 
     def test_unknown_screening_fact_is_held_for_review(self):
         platform = object.__new__(linkedin.LinkedInPlatform)
@@ -350,7 +350,7 @@ class TestLinkedInReceiptScope(unittest.IsolatedAsyncioTestCase):
 
         # Generic title under AI profile gets AI resume
         _, path = platform._resume_for_role('AI / Python Engineer', 'Forward Deployed Engineer')
-        self.assertEqual(Path(path).name, 'CV_Mahesh_Chitakoti_2026.pdf')
+        self.assertEqual(Path(path).name, 'Mahesh_Chitakoti_AI_Engineer.pdf')
 
         # Generic title with AI stack in JD gets AI resume even if profile is Full Stack
         _, path = platform._resume_for_role(
@@ -358,7 +358,7 @@ class TestLinkedInReceiptScope(unittest.IsolatedAsyncioTestCase):
             'Forward Deployed Engineer',
             'Build RAG pipelines with LangChain and FastAPI.'
         )
-        self.assertEqual(Path(path).name, 'CV_Mahesh_Chitakoti_2026.pdf')
+        self.assertEqual(Path(path).name, 'Mahesh_Chitakoti_AI_Engineer.pdf')
 
         # Generic title without AI stack under Full Stack profile gets Full Stack resume
         _, path = platform._resume_for_role(
@@ -366,7 +366,7 @@ class TestLinkedInReceiptScope(unittest.IsolatedAsyncioTestCase):
             'Forward Deployed Engineer',
             'Build React frontend and Express backend services.'
         )
-        self.assertEqual(Path(path).name, 'CV_Mahesh_Chitakoti_2026_1_.pdf')
+        self.assertEqual(Path(path).name, 'Mahesh_Chitakoti_FullStack_Engineer.pdf')
 
     def test_page_header_wrapper_stripped_from_screening_questions(self):
         platform = object.__new__(linkedin.LinkedInPlatform)
@@ -385,6 +385,9 @@ class TestLinkedInReceiptScope(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(linkedin.LinkedInPlatform._resume_name_matches("CV_Mahesh_Chitakoti_2026.pdf Uploaded 2026-11-20", "CV_Mahesh_Chitakoti_2026"))
         self.assertFalse(linkedin.LinkedInPlatform._resume_name_matches("CV_Mahesh_Chitakoti_2026_1_.pdf Uploaded 2026-11-20", "CV_Mahesh_Chitakoti_2026"))
         self.assertTrue(linkedin.LinkedInPlatform._resume_name_matches("CV_Mahesh_Chitakoti_2026_1_.pdf Uploaded 2026-11-20", "CV_Mahesh_Chitakoti_2026_1_"))
+        self.assertTrue(linkedin.LinkedInPlatform._resume_name_matches("Mahesh_Chitakoti_AI_Engineer.pdf Uploaded 2026-12-10", "Mahesh_Chitakoti_AI_Engineer"))
+        self.assertFalse(linkedin.LinkedInPlatform._resume_name_matches("Mahesh_Chitakoti_FullStack_Engineer.pdf Uploaded 2026-12-10", "Mahesh_Chitakoti_AI_Engineer"))
+        self.assertTrue(linkedin.LinkedInPlatform._resume_name_matches("Mahesh_Chitakoti_FullStack_Engineer (1).pdf Uploaded 2026-12-10", "Mahesh_Chitakoti_FullStack_Engineer"))
 
     def test_sibling_required_bleed_without_asterisk_and_review_summary_blocked(self):
         platform = object.__new__(linkedin.LinkedInPlatform)

@@ -131,6 +131,7 @@ _NEGATIVE_QUESTIONS = re.compile(
     r"\b(?:need\s+special\s+accommodation|criminal|convicted|disciplinary|backlog|disability|handicapped|"
     r"citizen|citizenship|permanent\s+resident|asylee|refugee|"
     r"conflict\s+of\s+interest|outside\s+business\s+activities|"
+    r"continue\s+(?:these|those|this|such|other)\s+roles?\s+(?:if|while)\s+employed|"
     r"family\s+or\s+close\s+friend|restricts\s+your\s+right)\b",
     re.IGNORECASE,
 )
@@ -524,6 +525,10 @@ class AnswerEngine:
             if notice and re.fullmatch(r"0\s*(?:days?)?", _normalise(notice.answer)):
                 return self._fit_to_options("Yes", question, "notice:immediate_start", notice.source)
 
+        prior = self._resolve_prior_employer(text, question)
+        if prior is not None:
+            return prior
+
         quantitative_tenure = _EXPERIENCE_INTENT.search(text) and (
             _NUMBER.search(text)
             or re.search(r"\bhow\s+(?:many|much|long)\b|\bnumber\s+of\b", text)
@@ -544,6 +549,7 @@ class AnswerEngine:
             self._resolve_rsu,
             self._resolve_visa,
             self._resolve_prior_employer,
+            self._resolve_attention_check,
             self._resolve_authorized_to_work,
             self._resolve_pf,
             self._resolve_courses_certifications,
@@ -1204,13 +1210,31 @@ class AnswerEngine:
         return None
 
     def _resolve_prior_employer(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
-        """Resolves prior-employer & interview-cooldown screening questions (always No)."""
+        """Resolves prior-employer & interview-cooldown screening questions (always No/NA)."""
+        if re.search(
+            r"\bcontinue\s+(?:these|those|this|such|other)\s+roles?\s+(?:if|while)\s+employed\b",
+            text,
+        ):
+            return self._fit_to_options("No", question, "intent:conflict_continue_roles", "intent-map")
         if re.search(
             r"\b(?:i\s+)?currently\s+work\s+(?:at|for)\s+(?:microsoft|linkedin)\b|"
             r"\b(?:microsoft|linkedin)\s*-\s*(?:full\s+time\s+employee|employee|intern|contingent\s+worker|agency\s+temp|business\s+guest|vendor|contractor|joint\s+venture)\b",
             text,
         ):
             return self._fit_to_options("No", question, "intent:prior_employer", "intent-map")
+        if re.search(r"\b(?:ex|former)[-\s]+(?:\w+\s+)?employee\b|\bemployee\s+id\b", text):
+            wants_na = not question.options and bool(
+                re.search(
+                    r"\bmention\s+n/?a\b|\bprovide\s+(?:your\s+)?(?:\w+\s+)?employee\s+id\b|\bif\s+no\b",
+                    text,
+                )
+            )
+            return self._fit_to_options(
+                "NA" if wants_na else "No",
+                question,
+                "intent:prior_employer_na" if wants_na else "intent:prior_employer",
+                "intent-map",
+            )
         if re.search(
             r"\bhow\s+many\s+years\b|\bcurrent\s+employer\b|\bare\s+you\s+(?:currently\s+)?employed\b|"
             r"\bwilling\s+to\s+attend\b|\bcomfortable\s+(?:with\s+)?attending\b|\bavailable\s+for\b",
@@ -1248,6 +1272,42 @@ class AnswerEngine:
         ):
             return None
         return self._fit_to_options("No", question, "intent:prior_employer", "intent-map")
+
+    @staticmethod
+    def _int_to_words(n: int) -> str:
+        """Convert 0 <= n <= 999 into lowercase English words for letter-count attention checks."""
+        ones = (
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+            "seventeen", "eighteen", "nineteen",
+        )
+        tens = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+        if n < 20:
+            return ones[n]
+        if n < 100:
+            rem = n % 10
+            return tens[n // 10] + (ones[rem] if rem else "")
+        rem = n % 100
+        return ones[n // 100] + "hundred" + (AnswerEngine._int_to_words(rem) if rem else "")
+
+    def _resolve_attention_check(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
+        """Resolves anti-bot letter-counting checks like 'How many E's are in 17?'."""
+        m = re.search(
+            r"\bhow\s+many\s+['\"]?([a-z])(?:'?s)?\s+(?:are\s+)?(?:there\s+)?in\s+"
+            r"(?:the\s+word\s+)?['\"]?([a-z0-9]+)['\"]?\s*\??$",
+            text,
+        )
+        if not m:
+            return None
+        letter, raw_target = m.group(1), m.group(2)
+        if raw_target.isdigit():
+            val = int(raw_target)
+            if val > 999:
+                return None
+            word = self._int_to_words(val)
+        else:
+            word = raw_target
+        return self._fit_to_options(str(word.count(letter)), question, "intent:attention_check", "intent-map")
 
     def _resolve_authorized_to_work(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
         """Resolves legal work authorization in the application country (candidate is Indian citizen)."""
@@ -2105,12 +2165,12 @@ class AnswerEngine:
         """
         m = re.search(
             r"\b(?:do\s+you\s+have|have\s+you(?:\s+got)?)\b[^?]{0,24}?"
-            r"\b(?:experience|exp|knowledge|expertise|skills?)\b[^?]{0,40}?"
+            r"\b(?:experience|exp|knowledge|expertise|skills?|understanding|proficiency|familiarity)\b[^?]{0,40}?"
             r"\b(?:in|with|of|using|on)\s+(.+?)\s*\??$",
             text,
         ) or re.search(
             r"\b(?:do\s+you\s+have|have\s+you(?:\s+got)?)\b[^?]{0,24}?"
-            r"\b(.+?)\s+(?:experience|exp|knowledge|expertise|skills?)\b",
+            r"\b(.+?)\s+(?:experience|exp|knowledge|expertise|skills?|understanding|proficiency|familiarity)\b",
             text,
         )
         if not m:

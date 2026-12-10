@@ -1256,6 +1256,10 @@ answers:
   "re:previously worked in a startup or product-based company": "Yes, currently working in a product-based company/startup"
   "re:fractional/?part[- ]?time engagement.*ai features": "Yes"
   "re:expected hourly consulting rate.*inr": "1500"
+  # Run 913/914 / Questions #1186-#1204 trained 2026-12-10
+  "re:^is your current role backend[- ]heavy\\s*\\??$": "Yes"
+  "re:fluent in (?:both )?english and hindi": "Yes"
+  "re:continue (?:these|those|this|such|other) roles? (?:if|while) employed": "No"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1286,6 +1290,8 @@ experience:
     warehouse automation: 0
     electronic trading: 0
     algorithmic trading: 0
+    trading platform: 0
+    trading platforms: 0
     quality assurance: 2
     qa: 2
     qa engineer: 2
@@ -1298,6 +1304,8 @@ experience:
     test data generation: 2
     gtm automation engineer: 2
     test case generation: 3
+    test case design: 3
+    sdet: 3
     webdriverio: 3
     webdriver io: 3
     appium: 2
@@ -1362,6 +1370,9 @@ experience:
     ssis: 0
     copilot: 2
     playwright: 3
+    playright: 3
+    json: 3
+    distributed systems: 2
     web automation: 3
     b2b saas: 3
     saas: 3
@@ -1467,6 +1478,9 @@ experience:
     jest: 3
     trufflehog: 0
     playwright: 3
+    playright: 3
+    json: 3
+    distributed systems: 2
     qdrant: 2
     pgvector: 2
     gemini: 2
@@ -1536,6 +1550,9 @@ experience:
     itil: 0
     e-commerce integration: 0
     ecommerce integration: 0
+    l2 production support: 0
+    production support: 0
+    groovy: 0
     mysql: 0  # Resumes list PostgreSQL/SQL, not MySQL (change to 1-3 if claiming MySQL tenure)
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
@@ -1806,7 +1823,7 @@ profiles:
       wellfound: 20
       instahyre: 25
     resume_label: "Full Stack Engineer"
-    resume_file: "resumes/CV_Mahesh_Chitakoti_2026_1_.pdf"
+    resume_file: "resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf"
     min_rank_score: 50
 
     # Primary skills required: AT LEAST ONE of core_skills MUST match in every job
@@ -1819,7 +1836,7 @@ profiles:
     bonus_skills: ["testing", "pytest", "jest", "playwright", "cypress", "git", "github", "jira", "agile", "scrum", "code review", "debugging"]
 
     filters:
-      # STRICT PROFILE INVARIANT: Profile 0 (Full Stack / Web Developer) uses CV_Mahesh_Chitakoti_2026_1_.pdf.
+      # STRICT PROFILE INVARIANT: Profile 0 (Full Stack / Web Developer) uses Mahesh_Chitakoti_FullStack_Engineer.pdf.
       # It covers Full-Stack, Frontend, Backend, Database/SQL Development, Analytical Engineering, and QA Automation/SDET.
       # DO NOT put pure AI/LLM/RAG titles here (they belong exclusively to Profile 1).
       # DO NOT remove sql developer, database developer, analytical engineer from this profile.
@@ -1963,7 +1980,7 @@ profiles:
       wellfound: 20
       instahyre: 25
     resume_label: "AI / Python Engineer"
-    resume_file: "resumes/CV_Mahesh_Chitakoti_2026.pdf"
+    resume_file: "resumes/Mahesh_Chitakoti_AI_Engineer.pdf"
     min_rank_score: 50
 
     # Explicit title keywords for scoring (so it doesn't divide by 33)
@@ -1979,7 +1996,7 @@ profiles:
     bonus_skills: ["testing", "pytest", "jest", "git", "github", "jira", "agile", "scrum", "debugging"]
 
     filters:
-      # STRICT PROFILE INVARIANT: Profile 1 (AI / Python Engineer) uses CV_Mahesh_Chitakoti_2026.pdf.
+      # STRICT PROFILE INVARIANT: Profile 1 (AI / Python Engineer) uses Mahesh_Chitakoti_AI_Engineer.pdf.
       # It covers AI, GenAI, LLM Applications, RAG Pipelines, Multi-Agent Workflows, Python Backend (FastAPI), and Data/QA.
       # DO NOT put pure frontend titles here (they belong to Full Stack).
       # DO NOT exclude database developer, sql developer, or devops from this profile.
