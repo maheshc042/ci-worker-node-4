@@ -1260,6 +1260,16 @@ answers:
   "re:^is your current role backend[- ]heavy\\s*\\??$": "Yes"
   "re:fluent in (?:both )?english and hindi": "Yes"
   "re:continue (?:these|those|this|such|other) roles? (?:if|while) employed": "No"
+  # Run 915 / Questions #1205-#1253 trained 2026-12-11
+  "re:(?:how much.*rate|rate).*english communication.*(?:1 to 10|out of 10)\\??$": "8"
+  "re:^in your last roles,? what capacity did you work in\\??$": "Individual contributor"
+  "re:^what are your top 3 kpis from your last two roles\\??$": "1) Cut LLM API costs by 35% via exact-match and Redis semantic caching; 2) Reduced median Node.js/Express API latency by 60% (800 ms to 320 ms) and kept Qdrant hybrid search p95 under 300 ms; 3) Lifted multi-step signup conversion by 18% via A/B testing."
+  "re:^can you join on or before 30th january 2027\\??$": "Yes"
+  "re:^how many years of work experience do you have\\??\\s*\\(only whole numbers allowed\\)\\??$": "3"
+  "re:^which testing activities have you worked on\\??$": "Automation testing"
+  "re:^which automation testing tools have you worked with hands-on\\??$": "Playwright"
+  "re:^are you still working\\s*\\??$": "No"
+  "re:^any experience in banking/nbfc/fintech platforms\\s*\\??$": "No"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1488,6 +1498,7 @@ experience:
     numpy: 2
     pandas: 2
     automation implementation: 2
+    scripting: 2
     # --- Technologies the resume does NOT support: explicit 0 ------------
     # A true 0 protects the candidate when a recruiter cross-checks the
     # resume. These per-key zeros remain configured facts.
@@ -1828,7 +1839,7 @@ profiles:
 
     # Primary skills required: AT LEAST ONE of core_skills MUST match in every job
     # Explicit title keywords for scoring (so it doesn't divide by 50)
-    title_keywords: ["full stack", "mern", "react", "node", "frontend", "backend", "software engineer", "developer", "web", "qa", "automation", "sdet", "next", "cloud engineer", "devops", "platform engineer", "database developer", "sql developer", "fde", "forward deployment", "sre", "test automation", "quality analyst"]
+    title_keywords: ["full stack", "mern", "react", "node", "frontend", "backend", "software engineer", "developer", "web", "qa", "automation", "sdet", "next", "nodejs", "sde", "cloud engineer", "devops", "platform engineer", "database developer", "sql developer", "data engineer", "fde", "forward deployment", "forward deployed", "sre", "test automation", "quality analyst"]
 
     # Condensed to Top 14 so math allows a high score
     core_skills: ["react", "node", "javascript", "typescript", "python", "fastapi", "django", "frontend", "backend", "full stack", "mern", "ui", "aws", "docker", "nextjs"]
@@ -1844,7 +1855,7 @@ profiles:
       # Seniority policy: senior IC titles are eligible up to ceiling (5.0y). Staff/principal/lead titles are filtered via impute_seniority and max_years.
       # Dedicated pure research/scientist AI titles stay in Profile 1.
       # Database and SQL developer roles are intentionally KEPT in Profile 0 and must NEVER be placed here.
-      title_must_exclude_any: [lead, principal, architect, manager, officer, trainer, training, professor, assistant professor, associate professor, teacher, teaching, faculty, instructor, lecturer, tutor, mentor, educator, academic, curriculum developer, sales, presales, pre-sales, bpo, php, wordpress, .net, dotnet, dot net, spring boot, asp.net, c#, c++, golang, golang developer, golang engineer, go developer, go engineer, java, mainframe, sap, salesforce, sugar crm, sugarcrm, scala, drupal, magento, engineering manager, project manager, product manager, general manager, solution architect, enterprise architect, tech architect, technical architect, sr. manager, gis, oac, intershop, erp, pega, servicenow, intern, internship, trainee, traineeship, customer success, program management, it support, helpdesk, service desk, technical support, support engineer, product support, application support, desktop support, it engineer, systems engineer, security engineer, cybersecurity, infosec, soc analyst, data scientist, etl, big data, snowflake, teradata, bi developer, powerbi, power bi, tableau, data warehousing, databricks, dba, database administrator, oracle dba, content writer, seo, android, ios, react native, mobile, mobile app, mobile developer, mobile engineer, mobile application developer, flutter, swift, kotlin, infrastructure engineer, phd, ph.d, research scientist, robotics, robotic, robot, solutions engineer, iit, iiit, nit, cgpa, tier 1, tier-1, tier 1 college, tier-1 college, manual testing, manual test, frontend developer, frontend engineer, front end developer, front end engineer, front-end developer, front-end engineer, pure frontend, prompt engineer, ai researcher, research associate, research analyst, applied scientist, machine learning, deep learning, nlp, computer vision, rpa, automation anywhere, uipath, ui path, blue prism, blueprism, power automate, flexcube, genai engineer, genai specialist, generative ai specialist, generative ai engineer, llm engineer, llm developer, ai/ml, ai ml, full stack ai, full-stack ai, ai solutions engineer, ai solutions, gen ai developer, genai developer, ai developer, ai engineer]
+      title_must_exclude_any: [lead, principal, architect, manager, officer, trainer, training, professor, assistant professor, associate professor, teacher, teaching, faculty, instructor, lecturer, tutor, mentor, educator, academic, curriculum developer, sales, presales, pre-sales, bpo, php, wordpress, .net, dotnet, dot net, spring boot, asp.net, c#, c++, golang, golang developer, golang engineer, go developer, go engineer, java, mainframe, sap, salesforce, sugar crm, sugarcrm, scala, drupal, magento, engineering manager, project manager, product manager, general manager, solution architect, enterprise architect, tech architect, technical architect, sr. manager, gis, oac, intershop, erp, pega, servicenow, intern, internship, trainee, traineeship, customer success, program management, it support, helpdesk, service desk, technical support, support engineer, product support, application support, desktop support, it engineer, systems engineer, security engineer, cybersecurity, infosec, soc analyst, data scientist, etl, big data, snowflake, teradata, bi developer, powerbi, power bi, tableau, data warehousing, databricks, dba, database administrator, oracle dba, content writer, seo, android, ios, react native, mobile, mobile app, mobile developer, mobile engineer, mobile application developer, flutter, swift, kotlin, infrastructure engineer, phd, ph.d, research scientist, robotics, robotic, robot, solutions engineer, iit, iiit, nit, cgpa, tier 1, tier-1, tier 1 college, tier-1 college, manual testing, manual test, frontend developer, frontend engineer, front end developer, front end engineer, front-end developer, front-end engineer, pure frontend, prompt engineer, ai researcher, research associate, research analyst, applied scientist, machine learning, deep learning, nlp, computer vision, rpa, automation anywhere, uipath, ui path, blue prism, blueprism, power automate, flexcube, genai engineer, genai specialist, generative ai specialist, generative ai engineer, llm engineer, llm developer, ai/ml, ai ml, full stack ai, full-stack ai, ai solutions engineer, ai solutions, gen ai developer, genai developer, ai developer, ai engineer, workday, oracle opera, opera, report writer, reporting analyst, mis analyst, mis executive, hr data, hr analyst, process excellence, apache airflow, airflow, devops administrator, deployment specialist]
       description_must_exclude_any: [
         "bpo", "commission only", "unpaid", "registration fee", "security deposit",
         # Explicit mandatory requirements observed in runs 702/703.
@@ -1860,7 +1871,8 @@ profiles:
         "cloud infrastructure & virtualization engineer",
         "years of experience in the water industry", "years of water industry experience",
         "programming of plc", "plc, hmi",
-        "prefers women", "women diversity", "women-only", "women only", "female only", "female diversity", "diversity drive"
+        "prefers women", "women diversity", "women-only", "women only", "female only", "female diversity", "diversity drive",
+        "workday", "oracle opera", "apache airflow", "hands-on experience with pyspark", "hands-on experience with spark", "strong experience in snowflake", "mandatory experience in terraform"
       ]
       allowed_locations: []
       blocked_locations: []
@@ -1988,7 +2000,7 @@ profiles:
     # resume can genuinely defend (Python/SQL/data plumbing, QA automation,
     # Docker/AWS/GitHub-Actions DevOps, cloud/platform/SRE). Core ML, CV, MLOps
     # research and tool-only BI stay out: there is no model-training history.
-    title_keywords: ["ai", "python", "generative ai", "genai", "llm", "rag", "chatbot", "agent", "backend", "backend engineer", "full stack", "software engineer", "developer", "sde", "fde", "forward deployment", "integration engineer", "devops", "cloud engineer", "platform engineer", "site reliability", "sre", "qa", "sdet", "test automation", "data engineer", "data analyst", "analytics engineer", "sql developer", "database developer"]
+    title_keywords: ["ai", "python", "generative ai", "genai", "llm", "rag", "chatbot", "agent", "artificial intelligence", "agentic", "fastapi", "langgraph", "backend", "backend engineer", "backend developer", "full stack", "software engineer", "software developer", "sde", "fde", "forward deployment", "forward deployed", "integration engineer"]
 
     # Condensed to Top 15 so math allows a high score
     core_skills: ["python", "fastapi", "django", "ai", "artificial intelligence", "generative ai", "genai", "llm", "rag", "langchain", "langgraph", "openai", "chatbot", "embeddings", "vector database"]
@@ -2005,7 +2017,7 @@ profiles:
       # Database and SQL developer roles are intentionally KEPT eligible and must NEVER be placed here.
       # Note: bare 'ml' is intentionally NOT in this exclude list so that 'AI/ML' combos are not killed;
       # non-target ML roles are covered specifically via ml developer, mlops, deep learning, computer vision.
-      title_must_exclude_any: [lead, principal, architect, manager, officer, trainer, training, professor, assistant professor, associate professor, teacher, teaching, faculty, instructor, lecturer, tutor, mentor, educator, academic, curriculum developer, sales, presales, pre-sales, bpo, php, wordpress, .net, dotnet, dot net, spring boot, asp.net, c#, c++, golang developer, golang engineer, golang, go developer, go engineer, java, network, hardware, mainframe, sap, salesforce, drupal, magento, engineering manager, project manager, product manager, general manager, solution architect, enterprise architect, tech architect, technical architect, sr. manager, gis, oac, intershop, erp, pega, servicenow, intern, internship, trainee, traineeship, customer success, program management, it support, helpdesk, service desk, it engineer, systems engineer, security engineer, cybersecurity, infosec, soc analyst, data scientist, etl, big data, snowflake, teradata, bi developer, powerbi, tableau, data warehousing, databricks, dba, database administrator, oracle dba, power bi, content writer, seo, android, ios, react native, mobile, mobile app, mobile developer, mobile engineer, mobile application developer, flutter, swift, kotlin, infrastructure engineer, phd, ph.d, research scientist, automation anywhere, rpa, uipath, ui path, blue prism, blueprism, power automate, flexcube, machine learning, deep learning, nlp, computer vision, prompt engineer, ai researcher, research associate, research analyst, research engineer, applied scientist, mlops, mlops engineer, ml developer, technical support, support engineer, customer success engineer, product support, application support, desktop support, ux, designer, scala, sugar crm, sugarcrm, robotics, robotic, robot, solutions engineer, iit, iiit, nit, cgpa, tier 1, tier-1, tier 1 college, tier-1 college, manual testing, manual test, frontend developer, frontend engineer, front end developer, front end engineer, front-end developer, front-end engineer, pure frontend]
+      title_must_exclude_any: [lead, principal, architect, manager, officer, trainer, training, professor, assistant professor, associate professor, teacher, teaching, faculty, instructor, lecturer, tutor, mentor, educator, academic, curriculum developer, sales, presales, pre-sales, bpo, php, wordpress, .net, dotnet, dot net, spring boot, asp.net, c#, c++, golang developer, golang engineer, golang, go developer, go engineer, java, network, hardware, mainframe, sap, salesforce, drupal, magento, engineering manager, project manager, product manager, general manager, solution architect, enterprise architect, tech architect, technical architect, sr. manager, gis, oac, intershop, erp, pega, servicenow, intern, internship, trainee, traineeship, customer success, program management, it support, helpdesk, service desk, it engineer, systems engineer, security engineer, cybersecurity, infosec, soc analyst, data scientist, etl, big data, snowflake, teradata, bi developer, powerbi, tableau, data warehousing, databricks, dba, database administrator, oracle dba, power bi, content writer, seo, android, ios, react native, mobile, mobile app, mobile developer, mobile engineer, mobile application developer, flutter, swift, kotlin, infrastructure engineer, phd, ph.d, research scientist, automation anywhere, rpa, uipath, ui path, blue prism, blueprism, power automate, flexcube, machine learning, deep learning, nlp, computer vision, prompt engineer, ai researcher, research associate, research analyst, research engineer, applied scientist, mlops, mlops engineer, ml developer, technical support, support engineer, customer success engineer, product support, application support, desktop support, ux, designer, scala, sugar crm, sugarcrm, robotics, robotic, robot, solutions engineer, iit, iiit, nit, cgpa, tier 1, tier-1, tier 1 college, tier-1 college, manual testing, manual test, frontend developer, frontend engineer, front end developer, front end engineer, front-end developer, front-end engineer, pure frontend, workday, oracle opera, opera, report writer, process excellence, secops, devsecops, devops administrator, deployment specialist, apache airflow, airflow, hr data, hr analyst, reporting analyst, mis analyst, mis executive]
       description_must_exclude_any: [
         "bpo", "commission only", "unpaid", "phd required", "registration fee", "security deposit",
         "years of experience in the water industry", "years of water industry experience",
@@ -2024,7 +2036,9 @@ profiles:
         "mergers & acquisitions",
         "design, train, and evaluate machine learning and deep learning models",
         "programming of plc", "plc, hmi",
-        "prefers women", "women diversity", "women-only", "women only", "female only", "female diversity", "diversity drive"
+        "prefers women", "women diversity", "women-only", "women only", "female only", "female diversity", "diversity drive",
+        "workday", "oracle opera", "apache airflow", "hands-on experience with kubernetes and terraform", "experience in terraform and kubernetes",
+        "hands-on experience with pyspark", "hands-on experience with spark", "strong experience in snowflake", "mandatory experience in terraform"
       ]
       allowed_locations: []
       blocked_locations: []

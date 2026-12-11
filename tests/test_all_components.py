@@ -7250,3 +7250,144 @@ class TestCutshortMessagesSweep(unittest.IsolatedAsyncioTestCase):
         with patch.object(cutshort, "first_visible", ready):
             await platform.handle_messages()
         self.assertEqual(events, ["new", "loaded", (True, {"/job/example"}), "loaded", (False, {"/job/example"})])
+
+
+class TestProfileRankingPriorityAndExclusions(unittest.TestCase):
+    """Ensure AI/Backend titles outrank adjacent families on Profile 1 without
+    hard-blocking Python-overlapping backup roles, and ensure 0%-fit reporting/
+    ERP/Airflow roles fail cleanly across both profiles."""
+
+    def setUp(self):
+        from naukri_agent.core.ranking import RankingEngine
+
+        self.cfg = AgentConfig.load()
+        self.fs_profile = next(p for p in self.cfg.profiles if "Full Stack" in p.name)
+        self.ai_profile = next(p for p in self.cfg.profiles if "AI" in p.name)
+        self.ai_ranker = RankingEngine(
+            self.ai_profile.to_candidate_profile(self.cfg),
+            rules=self.ai_profile.filters_for("recommended"),
+        )
+
+    def _job(self, job_id: str, title: str, description: str) -> Job:
+        return Job(
+            job_id=job_id,
+            title=title,
+            company="Test Corp",
+            location="Bengaluru",
+            url="https://example.com/job",
+            platform="naukri",
+            min_experience=1.0,
+            max_experience=3.0,
+            posted_days_ago=0,
+            recommendation_tab="recommended",
+            recommendation_position=3,
+            description=description,
+        )
+
+    def test_ai_and_backend_outrank_adjacent_families_on_profile_1(self):
+        ai_job = self._job(
+            "ai-1",
+            "AI Engineer",
+            "Build LLM RAG pipelines with Python, FastAPI, LangGraph, and Qdrant.",
+        )
+        backend_job = self._job(
+            "be-1",
+            "Python Backend Developer",
+            "Develop REST APIs using Python, FastAPI, PostgreSQL, and Redis.",
+        )
+        data_backup = self._job(
+            "de-1",
+            "Data Engineer",
+            "Build Python ingestion pipelines with PostgreSQL, REST API, and Docker.",
+        )
+        cloud_backup = self._job(
+            "cl-1",
+            "Cloud Engineer",
+            "Operate Python services on AWS EC2/S3 and Docker with PostgreSQL.",
+        )
+        poor_qa = self._job(
+            "qa-1",
+            "QA Engineer",
+            "Manual regression and browser verification for enterprise portals.",
+        )
+
+        ranked = self.ai_ranker.rank_jobs(
+            [poor_qa, cloud_backup, data_backup, backend_job, ai_job]
+        )
+        scores = {r.job.job_id: r.score for r in ranked}
+        self.assertGreater(scores["ai-1"], scores["de-1"])
+        self.assertGreater(scores["be-1"], scores["cl-1"])
+        self.assertGreaterEqual(scores["de-1"], self.ai_profile.min_rank_score)
+        self.assertLess(scores["qa-1"], self.ai_profile.min_rank_score)
+
+    def test_reporting_erp_airflow_blocked_on_both_profiles(self):
+        from naukri_agent.core.models import SkipReason
+
+        for prof in (self.fs_profile, self.ai_profile):
+            fe = FilterEngine(prof.filters_for("recommended"), prof.to_candidate_profile(self.cfg))
+            for title in (
+                "Workday Data Analyst",
+                "Oracle OPERA Reporting / Data Analytics Specialist",
+                "MIS Reporting Analyst",
+                "Data Engineer - Apache Airflow",
+            ):
+                res = fe.evaluate_card(self._job("blk", title, ""))
+                self.assertFalse(res.passed, f"{prof.name} must block {title!r}")
+
+        ai_fe = FilterEngine(
+            self.ai_profile.filters_for("recommended"),
+            self.ai_profile.to_candidate_profile(self.cfg),
+        )
+        pyspark_de = self._job("de-spark", "Data Engineer", "")
+        self.assertTrue(ai_fe.evaluate_card(pyspark_de).passed)
+        pyspark_de.description = "Hands-on experience with PySpark and Databricks."
+        self.assertEqual(ai_fe.evaluate_detail(pyspark_de).reason, SkipReason.FILTER_DESCRIPTION)
+
+        python_de = self._job("de-py", "Data Engineer", "")
+        self.assertTrue(ai_fe.evaluate_card(python_de).passed)
+        python_de.description = "Build Python and FastAPI pipelines into PostgreSQL."
+        self.assertTrue(ai_fe.evaluate_detail(python_de).passed)
+
+    def test_previously_missed_title_aliases_score_above_50(self):
+        from naukri_agent.core.ranking import RankingEngine
+
+        fs_ranker = RankingEngine(
+            self.fs_profile.to_candidate_profile(self.cfg),
+            rules=self.fs_profile.filters_for("recommended"),
+        )
+        for title in (
+            "Artificial Intelligence Engineer",
+            "Forward Deployed Engineer",
+            "Agentic Quality Engineer",
+        ):
+            card = Job(
+                job_id=f"li-{title}",
+                title=title,
+                company="Startup",
+                location="Bengaluru",
+                url="https://example.com/job",
+                platform="linkedin",
+                min_experience=1.0,
+                max_experience=3.0,
+                posted_days_ago=0,
+            )
+            ranked = self.ai_ranker.rank_jobs([card])
+            self.assertEqual(len(ranked), 1, f"{title!r} must pass filter")
+            self.assertGreaterEqual(ranked[0].score, self.ai_profile.min_rank_score, title)
+
+        for title in ("Node js Professional", "SDE 1 at A FinTech Company"):
+            card = Job(
+                job_id=f"nk-{title}",
+                title=title,
+                company="FinTech",
+                location="Bengaluru",
+                url="https://example.com/job",
+                platform="naukri",
+                min_experience=1.0,
+                max_experience=3.0,
+                posted_days_ago=0,
+            )
+            ranked = fs_ranker.rank_jobs([card])
+            self.assertEqual(len(ranked), 1, f"{title!r} must pass filter")
+            self.assertGreaterEqual(ranked[0].score, self.fs_profile.min_rank_score, title)
+
