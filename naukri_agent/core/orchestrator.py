@@ -183,6 +183,11 @@ def _should_retry_paused(pause_age_hours: float | None) -> bool:
         return False
 
 
+def _should_abort_on_naukri_failure(platform_name: str, platform_specs: list[str] | tuple[str, ...]) -> bool:
+    """Abort the whole run on Naukri pause/auth failure only when no other platforms are scheduled."""
+    return platform_name == "naukri" and len(platform_specs) <= 1
+
+
 # Default login early-abort SLA (seconds). LinkedIn needs its own ceiling:
 # its headed flow deliberately gives a human 120s to log in manually
 # (platforms.linkedin manual-login wait), which a flat 90s SLA can never
@@ -621,7 +626,7 @@ class Orchestrator:
                                 reason=pause_reason,
                             )
                         else:
-                            if p_name == "naukri":
+                            if _should_abort_on_naukri_failure(p_name, platform_specs):
                                 raise FatalAgentError(
                                     f"{p_name} is paused: {pause_reason}"
                                 )
@@ -708,7 +713,7 @@ class Orchestrator:
                                     platform.platform_name,
                                     f"{platform.platform_name} authentication was not confirmed",
                                 )
-                            if platform.platform_name == "naukri":
+                            if _should_abort_on_naukri_failure(platform.platform_name, platform_specs):
                                 raise FatalAgentError(
                                     f"{platform.platform_name} authentication was not confirmed"
                                 )

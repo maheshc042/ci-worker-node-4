@@ -2889,6 +2889,17 @@ class TestPauseRetry(unittest.TestCase):
         self.assertTrue(_should_retry_paused(72.5))
         self.assertFalse(_should_retry_paused("nonsense"))
 
+    def test_naukri_failure_only_aborts_single_platform_runs(self):
+        from naukri_agent.core.orchestrator import _should_abort_on_naukri_failure
+
+        self.assertTrue(_should_abort_on_naukri_failure("naukri", ["naukri"]))
+        self.assertFalse(
+            _should_abort_on_naukri_failure(
+                "naukri", ["naukri", "linkedin", "cutshort", "wellfound", "instahyre"]
+            )
+        )
+        self.assertFalse(_should_abort_on_naukri_failure("linkedin", ["naukri", "linkedin"]))
+
 
 class TestPauseAgeQuery(unittest.IsolatedAsyncioTestCase):
     async def test_maps_row_and_failures(self):

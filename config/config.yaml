@@ -1270,6 +1270,15 @@ answers:
   "re:^which automation testing tools have you worked with hands-on\\??$": "Playwright"
   "re:^are you still working\\s*\\??$": "No"
   "re:^any experience in banking/nbfc/fintech platforms\\s*\\??$": "No"
+  # Run 915-922 / Questions #1206-#1275 trained 2026-12-12
+  "re:^have you ever heard about sprinto before applying\\??$": "I discovered Sprinto through this job post"
+  "re:^what was the size of your last organization\\??$": "10–100 employees"
+  "re:^how many years have you been in your current company\\??$": "Less than 1 year"
+  "re:^what kind of work setup do you prefer\\??$": "Hybrid"
+  "re:^what is your biggest motivation for choosing a job\\??$": "Career growth"
+  "re:project.*most proud of": "I am most proud of WorkBridge (https://workbridgee.vercel.app), a full-stack collaboration and GitHub repository evaluation platform built with Next.js, TypeScript, Node.js/Express (OAuth 2.0 & RBAC), FastAPI, and PostgreSQL (pgvector) semantic search."
+  "re:what is dependency injection in fast ?api": "In FastAPI, Dependency Injection uses Depends() to declare reusable dependencies (like database sessions, auth checks, or config) in route parameters, so FastAPI resolves, caches per request, and cleans them up automatically."
+  "re:attested by mea|saudi embassy|mechanical engineering degree attested": "No, my Degree is not attested"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1359,7 +1368,13 @@ experience:
     qa: 3
     qa engineer: 3
     software engineer: 3
+    software engineering: 3
     product engineering: 3
+    version control: 3
+    workflow automation: 2
+    process automation: 0
+    windows: 3
+    window: 0
     jira: 2
     devops: 3
     golang: 0
@@ -1564,6 +1579,18 @@ experience:
     l2 production support: 0
     production support: 0
     groovy: 0
+    data operations: 0
+    infrastructure as code: 0
+    iac: 0
+    watermelon: 0
+    katalon: 0
+    katalon studio: 0
+    boomi: 0
+    dell boomi: 0
+    hr analytics: 0
+    primary research: 0
+    banking sector: 0
+    banking: 0
     mysql: 0  # Resumes list PostgreSQL/SQL, not MySQL (change to 1-3 if claiming MySQL tenure)
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------

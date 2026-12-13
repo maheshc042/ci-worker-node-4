@@ -32,23 +32,26 @@ STOPWORDS = frozenset(
 
 _EXPERIENCE_INTENT = re.compile(
     r"(how\s+(?:many|much)\s+(?:years?|yrs?|months?))"
-    r"|(?:total|over\s*all|relevant|work|professional|hands[\s-]?on)\s+(?:experience|exp)\b"
-    r"|(?:years?|yrs?)\s+of\s+(?:experience|exp)"
-    r"|(?:experience|exp)\s+(?:do\s+you\s+have|in|with|on|using|of|\w+ing\b)"
+    r"|(?:total|over\s*all|relevant|work|professional|hands[\s-]?on)\s+experi(?:ence|nce|ece|e)?\b"
+    r"|(?:total|over\s*all|relevant|work|professional|hands[\s-]?on)\s+exp\b"
+    r"|(?:years?|yrs?)\s+of\s+(?:experi(?:ence|nce|ece)|exp)\b"
+    r"|(?:experi(?:ence|nce|ece)|exp)\s+(?:do\s+you\s+have|in|with|on|using|of|\w+ing\b)"
     r"|(?:years?|yrs?)\s+(?:in|with|of|on)\s+\w+"
     r"|\bexp\s+(?:in|with|on|of)\b"
     # Recruiter reframings (sweep 2026-09-30): tenure asked without the
     # word "experience" — still tenure when a skill is named.
     r"|how\s+long\s+(?:have\s+you\s+)?(?:worked|been\s+working)\s+(?:with|on|in|as)"
     r"|number\s+of\s+(?:years?|yrs?)"
-    r"|experienc(?:e|ed)\s+(?:in|with|on)",
+    r"|experienc(?:e|ed)\s+(?:in|with|on)"
+    r"|indicate\s+your\s+experi(?:ence|nce|ece)",
     re.IGNORECASE,
 )
 
 _TOTAL_EXPERIENCE_INTENT = re.compile(
     r"\b(?:total|over\s*all|cumulative|aggregate)\s+(?:years?\s+(?:of\s+)?|yrs?\s+(?:of\s+)?)?(?:work\s+|professional\s+|engineering\s+)?"
-    r"(?:experience|exp)\b|"
-    r"\b(?:how\s+many\s+years|what\s+is\s+(?:your\s+)?(?:total\s+)?years?)\s+(?:of\s+)?(?:(?:work|professional|overall|engineering)\s+)?experience(?:\s+do\s+you(?:\s+currently)?\s+have)?(?:\s+in\s+total)?\s*[?.!*]*$",
+    r"(?:experi(?:ence|nce|ece)|exp)\b|"
+    r"\b(?:how\s+many\s+years|what\s+is\s+(?:your\s+)?(?:total\s+)?years?)\s+(?:of\s+)?(?:(?:work|professional|overall|engineering)\s+)?experi(?:ence|nce|ece)(?:\s+do\s+you(?:\s+currently)?\s+have)?(?:\s+in\s+total)?(?:\s*\([^)]*\))?\s*[?.!*]*$|"
+    r"\bplease\s+indicate\s+your\s+experi(?:ence|nce|ece)(?:\s+in\s+number\s+of\s+years)?\s*[?.!*]*$",
     re.IGNORECASE,
 )
 
@@ -1886,6 +1889,10 @@ class AnswerEngine:
         known-foreign hub — routing it to review burns the application
         (run 569 #73). Free-text variants ("which city...?") still get the
         configured home city, never a bare No."""
+        opts = list(question.options or [])
+        opt_norms = {_normalise(o) for o in opts}
+        if _normalise(text).rstrip(" ?:*") in {"location", "current location"} and {"local", "outstation"} <= opt_norms:
+            return self._fit_to_options("Local", question, "intent:local_location", "intent-map")
         if not re.search(
             r"\bbased\s+(?:in|out\s+of)\b|\bcurren\w*\s+(?:based|located|residing|living)\b|"
             r"\bresiding\s+in\b|\blocated\s+in\b|\blive\s+in\b|\bstaying\s+in\b|"
@@ -1959,7 +1966,7 @@ class AnswerEngine:
                     return None
             matched.sort(key=lambda pair: len(pair[0]), reverse=True)
             longest = matched[0][0]
-            values = [years for phrase, years in matched if phrase == longest or phrase not in longest]
+            values = [years for phrase, years in matched if phrase == longest or not _contains_word(longest, phrase)]
             strategy = (config.multi_skill_strategy or "max").lower()
 
             if strategy == "min":
@@ -2163,6 +2170,11 @@ class AnswerEngine:
         No. A blanket No on unclaimed-but-adjacent skills (run 604 fix era)
         wasted apply slots on roles the resume honestly supports.
         """
+        if not question.options and re.search(
+            r"\b(?:how\s+(?:many|much)\s+(?:years?|yrs?|months?)|number\s+of\s+(?:years?|months?))\b",
+            text,
+        ):
+            return None
         m = re.search(
             r"\b(?:do\s+you\s+have|have\s+you(?:\s+got)?)\b[^?]{0,24}?"
             r"\b(?:experience|exp|knowledge|expertise|skills?|understanding|proficiency|familiarity)\b[^?]{0,40}?"

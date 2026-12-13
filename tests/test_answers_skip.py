@@ -2197,5 +2197,59 @@ class TestRun913_914ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Test Case Design?", "text")).value, "3")
 
 
+class TestRun920_922ReviewsAndFixes(unittest.TestCase):
+    """Regression coverage for Run 915-922 (#1206-#1275) screening questions."""
+
+    def test_run920_922_all_pending_questions_resolved(self):
+        from naukri_agent.config import AgentConfig
+
+        cfg = AgentConfig.load()
+        ai_prof = next(p for p in cfg.profiles if p.name == "AI / Python Engineer")
+        fs_prof = next(p for p in cfg.profiles if p.name == "Full Stack / Web Developer")
+        ai_eng = AnswerEngine(
+            kb=[],
+            profile_answers={**cfg.answers, **ai_prof.answers},
+            experience=cfg.experience_for(ai_prof),
+            home_location=cfg.candidate.location,
+            strict=True,
+        )
+        fs_eng = AnswerEngine(
+            kb=[],
+            profile_answers={**cfg.answers, **fs_prof.answers},
+            experience=cfg.experience_for(fs_prof),
+            home_location=cfg.candidate.location,
+            strict=True,
+        )
+
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Data Operations?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have with Infrastructure as Code?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Location", "radio", ["Local", "Outstation"])).value, "Local")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Location", "radio", ["Local", "Outstation"])).value, "Local")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Watermelon?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Software Engineering?", "text")).value, "3")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Software Engineering?", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Experince in SQL & MySQL", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Katalon?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Boomi?", "text")).value, "0")
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion(
+                "Is your Mechanical Engineering Degree Attested by MEA, HRD & Saudi Embassy ?",
+                "radio",
+                ["Yes, my Degree is attested", "No, my Degree is not attested"],
+            )).value,
+            "No, my Degree is not attested",
+        )
+        self.assertIn("Depends()", ai_eng.resolve(ScreeningQuestion("what is Dependency Injection in FAST API ?", "text")).value)
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion("Please indicate your experiece in number of years", "radio", ["1-4", "4-6", "6-8", "8+"])).value,
+            "1-4",
+        )
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Version Control?", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("do you have experience in process Automation, workflow automation, how many years", "text")).value, "2")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Primary Research?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in HR Analytics?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Banking Sector?", "text")).value, "0")
+
+
 if __name__ == "__main__":
     unittest.main()
