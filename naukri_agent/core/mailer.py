@@ -140,20 +140,20 @@ class ColdEmailer:
         elif ai_track:
             proof = (
                 f"Over the past {who.experience_label}, I have focused on production GenAI "
-                "workflows—building low-latency FastAPI services, RAG retrieval pipelines, and scalable cloud microservices."
+                "workflows, building low-latency FastAPI services, RAG retrieval pipelines, and scalable cloud microservices."
             )
             skills = "Python, FastAPI, LangChain, RAG, AWS, PostgreSQL"
             domain_label = "AI & Backend Development"
         elif backend_track:
             proof = (
                 f"Over the past {who.experience_label}, I have built scalable Python backend "
-                "services—REST APIs with FastAPI/Django, PostgreSQL data models, and cloud microservices."
+                "services, including REST APIs with FastAPI/Django, PostgreSQL data models, and cloud microservices."
             )
             skills = "Python, FastAPI, Django, PostgreSQL, REST APIs, AWS, Docker"
             domain_label = "Backend Development"
         else:
             proof = (
-                f"Over the past {who.experience_label}, I have worked across the full stack—building "
+                f"Over the past {who.experience_label}, I have worked across the full stack, building "
                 "responsive React frontends, robust Node.js/TypeScript backend services, and scalable REST APIs backed by PostgreSQL."
             )
             skills = "React, Node.js, TypeScript, JavaScript, PostgreSQL, REST APIs"
@@ -178,9 +178,9 @@ class ColdEmailer:
         if referral:
             opener = (
                 f"I came across your LinkedIn post regarding the {role_name} opening{co_suffix} and would "
-                f"love to be considered — would you be open to referring me to the hiring team? {proof}"
+                f"love to be considered. Would you be open to referring me to the hiring team? {proof}"
             )
-            closer = "My resume is attached for a quick look — would appreciate a referral if my background fits."
+            closer = "My resume is attached for a quick look, and I would appreciate a referral if my background fits."
         else:
             opener = (
                 f"I am reaching out regarding the {role_name} opening you posted on LinkedIn{co_suffix}. {proof}"

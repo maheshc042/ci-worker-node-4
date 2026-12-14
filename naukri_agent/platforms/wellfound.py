@@ -1084,16 +1084,28 @@ class WellfoundPlatform(BaseJobPlatform):
                 detail="Wellfound apply dialog prompted for login/registration — session is not authenticated",
             )
 
-        # Check experience requirement displayed in the visible modal (not hidden sibling dialogs).
+        # Check experience requirement displayed in the visible modal (never bind to hidden sibling dialogs).
         modal_loc = self.page.locator("[role='dialog']:visible").first
         try:
-            await modal_loc.wait_for(state="visible", timeout=3500)
+            await modal_loc.wait_for(state="visible", timeout=5000)
         except Exception:
             pass
         has_modal = await modal_loc.count() > 0
         if not has_modal:
-            modal_loc = self.page.locator("[role='dialog']").first
-            has_modal = await modal_loc.count() > 0
+            # Slow React hydration occasionally drops the first Apply click on Wellfound; retry once.
+            try:
+                if await apply_btn.count() > 0 and await apply_btn.is_visible():
+                    await apply_btn.click()
+                    await human_pause(800, 1400)
+                    try:
+                        await modal_loc.wait_for(state="visible", timeout=3000)
+                    except Exception:
+                        pass
+                    has_modal = await modal_loc.count() > 0
+            except Exception:
+                pass
+        if not has_modal:
+            modal_loc = None
         try:
             if has_modal:
                 modal_text = await modal_loc.inner_text()
@@ -1292,31 +1304,36 @@ class WellfoundPlatform(BaseJobPlatform):
             if (delivered or "").strip() != pitch.strip():
                 return ApplyOutcome(ApplicationStatus.FAILED, detail="Wellfound did not retain the application pitch")
 
-        # Resolve the submit button strictly inside the visible dialog/form.
+        # Resolve the submit button strictly inside the visible dialog/form, with visible page fallback.
         anchor_ta = textarea if textarea is not None else (visible_custom[0] if visible_custom else None)
+        if modal_loc is None:
+            visible_dialog = self.page.locator("[role='dialog']:visible").first
+            if await visible_dialog.count() > 0:
+                modal_loc = visible_dialog
+                has_modal = True
         form = (
             anchor_ta.locator("xpath=ancestor::*[self::form or @role='dialog'][1]").first
             if anchor_ta is not None
             else modal_loc
         )
+        submit_selectors = [
+            "button:text-matches('^(Send application|Submit application|Submit|Apply(?: now)?)$', 'i')",
+            "button[type='submit']",
+            "input[type='submit']",
+        ]
         submit_btn = None
         if form is not None:
+            submit_btn = await first_visible(form, submit_selectors, timeout_ms=4000)
+        if submit_btn is None and has_modal and modal_loc is not None:
+            submit_btn = await first_visible(modal_loc, submit_selectors, timeout_ms=2500)
+        if submit_btn is None:
             submit_btn = await first_visible(
-                form,
+                self.page,
                 [
-                    "button:text-matches('^(Send application|Submit application|Submit|Apply(?: now)?)$', 'i')",
-                    "button[type='submit']",
-                    "input[type='submit']",
-                ],
-                timeout_ms=4000,
-            )
-        if submit_btn is None and has_modal:
-            submit_btn = await first_visible(
-                modal_loc,
-                [
-                    "button:text-matches('^(Send application|Submit application|Submit|Apply(?: now)?)$', 'i')",
-                    "button[type='submit']",
-                    "input[type='submit']",
+                    "[role='dialog']:visible button:text-matches('^(Send application|Submit application|Submit|Apply(?: now)?)$', 'i')",
+                    "[role='dialog']:visible button[type='submit']",
+                    "[role='dialog']:visible input[type='submit']",
+                    "button:text-matches('^(Send application|Submit application)$', 'i')",
                 ],
                 timeout_ms=2500,
             )

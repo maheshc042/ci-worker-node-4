@@ -2589,7 +2589,7 @@ class CutshortPlatform(BaseJobPlatform):
             except Exception:
                 pass
         proof_clause = (
-            f"—recently delivering {specific_achievement}." if specific_achievement else "."
+            f", recently delivering {specific_achievement}." if specific_achievement else "."
         )
         if who.experience_label:
             intro_line = (
@@ -2626,7 +2626,7 @@ class CutshortPlatform(BaseJobPlatform):
                     f"I noticed the {actual_title} opening at {clean_company} and wanted to reach out directly.\n\n"
                     f"{intro_line}\n\n"
                     f"{availability_line}\n\n"
-                    f"I'd be glad to discuss how my background can support {short_company}'s engineering goals—let me know when you have a few minutes to connect.\n\n"
+                    f"I'd be glad to discuss how my background can support {short_company}'s engineering goals. Let me know when you have a few minutes to connect.\n\n"
                     f"Best,\n"
                     f"{applicant_name}{links_block}"
                 )

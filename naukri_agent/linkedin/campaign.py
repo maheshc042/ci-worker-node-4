@@ -406,7 +406,7 @@ async def run_campaign(
             post_url = lead["post_url"]
             company = lead["company"]
             first_name = resolve_recipient_first_name(lead.get("first_name", ""), clean_email)
-            mismatch = campaign_profile_mismatch(text, config)
+            mismatch = campaign_profile_mismatch(text, config, post_url=post_url)
             if mismatch:
                 log.info("linkedin.lead.profile_mismatch", reason=mismatch, post_url=post_url)
                 continue
@@ -427,6 +427,14 @@ async def run_campaign(
                 continue
 
             if dry_run:
+                from ..core.gemini_writer import applicant_snapshot, is_immediate_joiner
+                snap = applicant_snapshot()
+                subject_preview = mailer.build_subject(
+                    role=opening_title,
+                    name=snap.name,
+                    immediate=is_immediate_joiner(snap.notice_label),
+                    years=(snap.experience_label or "").strip(),
+                )
                 body_preview = mailer._generate_body(
                     role_name=opening_title, job_description=text,
                     company_name=company, recipient_name=first_name,
@@ -435,13 +443,14 @@ async def run_campaign(
                 print("=" * 70)
                 print(f"📧 [DRY RUN MATCH #{emails_sent_today + 1}]")
                 print(f"  To:         {clean_email}")
+                print(f"  Subject:    {subject_preview}")
                 print(f"  Role:       {role}")
                 print(f"  Company:    {company or 'unknown'}")
                 print(f"  Name:       {first_name or 'unknown'}")
                 print(f"  Resume:     {resume_path.name}")
                 print(f"  Post URL:   {post_url or 'N/A'}")
-                print("  Pitch Snippet:")
-                for line in body_preview.strip().splitlines()[:5]:
+                print("  Email Body:")
+                for line in body_preview.strip().splitlines():
                     print(f"    {line}")
                 print("=" * 70)
                 emails_sent_today += 1

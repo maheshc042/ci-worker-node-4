@@ -2249,6 +2249,17 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Primary Research?", "text")).value, "0")
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in HR Analytics?", "text")).value, "0")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Banking Sector?", "text")).value, "0")
+        # Run 928-931 (#1277-#1279) + boolean non-numeric guard
+        self.assertIn("FastAPI", fs_eng.resolve(ScreeningQuestion("What are the other techstack experience you have?", "text")).value)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("What is your current & active WhatsApp number ?", "text")).value, "9481777227")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Are you from test Management Domain ?", "text")).value, "No")
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion(
+                "Do you have production experience with both React.js (with TypeScript) and Node.js (NestJS or Express)?",
+                "text",
+            )).value,
+            "Yes",
+        )
 
 
 if __name__ == "__main__":

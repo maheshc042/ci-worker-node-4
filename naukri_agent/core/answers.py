@@ -936,6 +936,13 @@ class AnswerEngine:
             )
             and not re.match(r"^(?:do|are|have|did)\b", text)
         )
+        boolean_non_numeric_q = bool(
+            re.match(r"^(?:do|did|have|are)\b", text)
+            and not re.search(
+                r"\b(?:how\s+(?:many|much)|number\s+of|years?|yrs?|months?|percentage|cgpa|ctc|salary|lpa|age|days?)\b",
+                text,
+            )
+        )
         _non_tenure_pat = re.compile(
             r"experienc|years?|yrs?|knowledge|expertise|tenure", re.IGNORECASE
         )
@@ -978,6 +985,13 @@ class AnswerEngine:
                 and "less than" not in (entry.answer or "").lower()
                 and "no experience" not in (entry.answer or "").lower()
                 and "fresher" not in (entry.answer or "").lower()
+            ):
+                continue
+            if (
+                boolean_non_numeric_q
+                and entry.regex is None
+                and entry.pattern.rstrip(" ?") != text.rstrip(" ?")
+                and bool(re.fullmatch(r"\d+(?:\.\d+)?", str(entry.answer or "").strip()))
             ):
                 continue
             if tenure_q and any(not _contains_word(entry.pattern, skill) for skill in named_zero_skills):

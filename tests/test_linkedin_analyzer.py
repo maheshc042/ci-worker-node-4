@@ -577,5 +577,36 @@ class TestObfuscatedEmails(unittest.TestCase):
         )
 
 
+class TestExcludedRoleCampaignGate(unittest.TestCase):
+    """Ensure Snowflake/Workday/Databricks dedicated posts never pass campaign mismatch gate."""
+
+    def test_snowflake_ai_hashtag_or_slug_rejected_while_python_rag_passes(self):
+        from naukri_agent.config import AgentConfig
+        from naukri_agent.linkedin.analyzer import campaign_profile_mismatch
+
+        cfg = AgentConfig.load()
+        self.assertIsNotNone(
+            campaign_profile_mismatch(
+                "Hiring Snowflake AI Developer for remote team #snowflakeai #snowflakedeveloper",
+                cfg,
+                post_url="https://www.linkedin.com/posts/deepak_snowflakeai-snowflakedeveloper-share-123/",
+            )
+        )
+        self.assertIsNotNone(
+            campaign_profile_mismatch(
+                "Hiring GenAI Engineer",
+                cfg,
+                post_url="https://www.linkedin.com/posts/deepak_snowflakeai-snowflakecortex-share-123/",
+            )
+        )
+        self.assertIsNone(
+            campaign_profile_mismatch(
+                "Hiring AI / Python Engineer to build FastAPI, LangGraph, and Qdrant RAG pipelines.",
+                cfg,
+                post_url="https://www.linkedin.com/posts/recruiter_ai-python-fastapi-share-456/",
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

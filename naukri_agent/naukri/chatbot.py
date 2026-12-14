@@ -278,6 +278,30 @@ class ChatbotHandler:
             await self.page.keyboard.press("Delete")
             await field.press_sequentially(val_to_type, delay=45)
             await human_pause(200, 500)
+            # Verify value was retained (contenteditable or input occasionally drops initial keystrokes).
+            try:
+                retained: str | None = None
+                tag_name = await field.evaluate("el => (el.tagName || '').toLowerCase()")
+                if tag_name in ("input", "textarea"):
+                    retained = await field.input_value()
+                elif isinstance(tag_name, str) and tag_name:
+                    retained = await field.inner_text()
+                if isinstance(retained, str) and val_to_type.strip() and retained.strip() == "":
+                    if tag_name in ("input", "textarea"):
+                        await field.fill(val_to_type)
+                    else:
+                        await field.evaluate(
+                            """(el, val) => {
+                                el.focus();
+                                el.textContent = val;
+                                el.dispatchEvent(new InputEvent('input', { bubbles: true, data: val, inputType: 'insertText' }));
+                                el.dispatchEvent(new Event('change', { bubbles: true }));
+                            }""",
+                            val_to_type,
+                        )
+                    await human_pause(150, 300)
+            except Exception:
+                pass
             if not await self._submit():
                 await field.press("Enter")
             return True
@@ -752,6 +776,28 @@ class ChatbotHandler:
             try:
                 locator = drawer.locator(selector).first
                 if await locator.count() and await locator.is_visible():
+                    # React chatbots wrap div.sendMsg inside div.send.disabled until input settles;
+                    # wait briefly for it to enable rather than firing a dead click.
+                    for _ in range(6):
+                        try:
+                            is_disabled = await locator.evaluate(
+                                """el => {
+                                    const p = el.closest('.send, button, [role="button"]') || el.parentElement;
+                                    const hasDisabled = node => Boolean(
+                                        node && (
+                                            node.disabled === true ||
+                                            node.getAttribute('aria-disabled') === 'true' ||
+                                            (node.classList && node.classList.contains('disabled'))
+                                        )
+                                    );
+                                    return hasDisabled(el) || hasDisabled(p);
+                                }"""
+                            )
+                        except Exception:
+                            is_disabled = False
+                        if is_disabled is not True:
+                            break
+                        await asyncio.sleep(0.25)
                     try:
                         await locator.click(force=True, timeout=2_500)
                     except Exception:
@@ -812,6 +858,28 @@ class ChatbotHandler:
                 result.completed = True
                 log.info("chatbot.completed", answered=result.answered)
                 break
+
+            err_toast = await first_visible(self.page, S.APPLY_ERROR_TOAST, timeout_ms=150)
+            if err_toast is not None and err_toast is not drawer:
+                err_text = await safe_text(err_toast)
+                if isinstance(err_text, str):
+                    err_clean = err_text.strip()
+                    err_low = err_clean.lower()
+                    if err_clean and any(
+                        tok in err_low
+                        for tok in (
+                            "not accepted",
+                            "incomplete information",
+                            "mandatory question",
+                            "something went wrong",
+                            "quota",
+                            "try again",
+                            "failed",
+                        )
+                    ):
+                        result.error = f"Naukri rejection: {err_clean}"
+                        log.warning("chatbot.apply_error_toast", error=err_clean[:180], answered=result.answered)
+                        break
 
             question = await self._current_question()
             if question is None:

@@ -240,7 +240,18 @@ def is_experience_match(text: str) -> bool:
     return True
 
 
-def campaign_profile_mismatch(text: str, config) -> str | None:
+_DEDICATED_EXCLUDED_ROLE_RE = re.compile(
+    r"(?:"
+    r"#\s*(?:snowflake\w*|workday\w*|databricks\w*|pyspark\w*|salesforce\w*|sap\w*|servicenow\w*|golang\w*|dotnet\w*|flutter\w*|androiddev\w*|iosdev\w*|powerbi\w*|tableau\w*)\b|"
+    r"\b(?:snowflakeai|snowflakecortex|snowflakedeveloper|snowflakeengineer)\b|"
+    r"\b(?:hiring(?:\s+for)?|looking\s+for|role|position|opening|job\s*title)\s*[:\-]?\s*(?:an?\s+|the\s+)?(?:junior\s+|senior\s+|sr\.?\s+)?(?:snowflake|workday|oracle\s+opera|databricks|pyspark|apache\s+airflow|salesforce|sap|servicenow|pega|power\s*bi|tableau|golang|\.net|dotnet|spring\s+boot|php|ruby\s+on\s+rails|flutter|android|ios)\b|"
+    r"\b(?:snowflake|workday|oracle\s+opera|databricks|pyspark|salesforce|servicenow|pega|golang|\.net|dotnet|flutter|android|ios)\s+(?:ai\s+)?(?:developer|engineer|architect|administrator|analyst|consultant|specialist)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def campaign_profile_mismatch(text: str, config, post_url: str = "") -> str | None:
     """Final send gate against verified facts, separate from lead discovery."""
     from ..naukri.parser import extract_jd_experience
     if is_abroad_onsite(text):
@@ -251,6 +262,10 @@ def campaign_profile_mismatch(text: str, config) -> str | None:
         if float(config.experience.skills.get('java', 0)) == 0:
             return "Java hiring role conflicts with configured background"
     required = re.split(r"preferred qualifications|nice to have|good to have", text, flags=re.I)[0]
+    url_slug = re.sub(r"[-_/]+", " ", post_url or "")
+    excl_hit = _DEDICATED_EXCLUDED_ROLE_RE.search(f"{required}\n{url_slug}")
+    if excl_hit:
+        return f"dedicated excluded specialization ({excl_hit.group(0).strip()}) conflicts with configured profile"
     minimum, _ = extract_jd_experience(required)
     total = config.experience.total_years
     if minimum is not None and total is not None and minimum > total:

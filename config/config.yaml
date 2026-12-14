@@ -745,6 +745,7 @@ answers:
   contact number: "9481777227"
   mobile number: "9481777227"
   phone number: "9481777227"
+  "re:whatsapp\\s*(?:number|no\\.?)": "9481777227"
   linkedin url: "https://www.linkedin.com/in/maheshchitakoti"
   github url: "https://github.com/maheshchichkoti"
   portfolio url: "https://github.com/maheshchichkoti"
@@ -1279,6 +1280,9 @@ answers:
   "re:project.*most proud of": "I am most proud of WorkBridge (https://workbridgee.vercel.app), a full-stack collaboration and GitHub repository evaluation platform built with Next.js, TypeScript, Node.js/Express (OAuth 2.0 & RBAC), FastAPI, and PostgreSQL (pgvector) semantic search."
   "re:what is dependency injection in fast ?api": "In FastAPI, Dependency Injection uses Depends() to declare reusable dependencies (like database sessions, auth checks, or config) in route parameters, so FastAPI resolves, caches per request, and cleans them up automatically."
   "re:attested by mea|saudi embassy|mechanical engineering degree attested": "No, my Degree is not attested"
+  # Run 928-931 / Questions #1277-#1279 trained 2026-12-14
+  "re:other tech\\s*stack experience|other techstack": "FastAPI, Next.js, LangGraph, RAG pipelines, Qdrant, PostgreSQL (pgvector), Redis, Docker, and GitHub Actions CI/CD"
+  "re:test management domain|from test management": "No"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1781,7 +1785,7 @@ candidate:
   current_ctc: "3.9"
   expected_ctc: "7"
   expected_ctc_display: "7 - 8 LPA (Negotiable)"
-  experience_label: "2.5+ years"
+  experience_label: "3+ years"
   notice_label: "Immediate (0 days)"
   bio: "Experienced software and AI engineer with hands-on experience building scalable applications, APIs, and AI workflows."
   achievements:

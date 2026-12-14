@@ -245,4 +245,81 @@ class TestWellfoundCustomQuestionsAndVisibleModal(unittest.IsolatedAsyncioTestCa
         interest_ta.fill.assert_awaited_once()
         essay_ta.fill.assert_not_awaited()
 
+    async def test_delayed_visible_dialog_falls_back_to_page_submit_button(self):
+        """Even when the first dialog check misses slow hydration and a later visible
+        dialog renders outside the initial modal handle, page-level submit fallback succeeds."""
+        from naukri_agent.core.models import ApplicationStatus, FilterDecision
+
+        platform = object.__new__(wellfound.WellfoundPlatform)
+        platform.policy = wellfound.RunPolicy(dry_run=False, side_effects_enabled=True)
+        platform._metrics = None
+        platform._config = AgentConfig.load()
+        platform.answers = None
+        platform.gemini = MagicMock(generate_wellfound_pitch=MagicMock(return_value="P" * 180))
+        platform.artifacts = MagicMock(capture_failure=AsyncMock(return_value="/tmp/wf_submit.png"))
+
+        visible_dialog = MagicMock()
+        # First pass before re-click has count=0; after re-click count=0 still so modal_loc=None,
+        # then before submit check count=1 via visible_dialog
+        visible_dialog.count = AsyncMock(side_effect=[0, 0, 1])
+        visible_dialog.wait_for = AsyncMock(side_effect=TimeoutError("delayed"))
+        visible_dialog.inner_text = AsyncMock(return_value="APPLY TO\nPropsoch")
+        visible_dialog.locator = MagicMock(return_value=MagicMock(all=AsyncMock(return_value=[])))
+
+        apply_btn = MagicMock(
+            count=AsyncMock(return_value=1),
+            is_enabled=AsyncMock(return_value=True),
+            is_visible=AsyncMock(return_value=True),
+            click=AsyncMock(),
+        )
+        submit_btn = MagicMock(click=AsyncMock())
+
+        platform.page = MagicMock()
+        platform.page.url = "https://wellfound.com/jobs/5307592-full-stack-developer"
+        platform.page.goto = AsyncMock()
+        platform.page.evaluate = AsyncMock(return_value="POSTED TODAY")
+        platform.page.locator = MagicMock(
+            return_value=MagicMock(
+                count=AsyncMock(return_value=1),
+                all=AsyncMock(return_value=[]),
+                first=visible_dialog,
+            )
+        )
+        platform._application_state = AsyncMock(return_value=("unknown", None))
+        platform._verify_application = AsyncMock(return_value="applied")
+        platform._read_description = AsyncMock(return_value=True)
+        platform._profile_must_skills = MagicMock(return_value=[])
+
+        target_job = Job(
+            job_id="wellfound-5307592",
+            title="Full Stack Developer",
+            company="Propsoch",
+            url="https://wellfound.com/jobs/5307592-full-stack-developer",
+            location="Bengaluru",
+        )
+        target_job.description = "Build React + Node.js systems."
+
+        with (
+            patch.object(wellfound, "retry_async", new=AsyncMock()),
+            patch.object(wellfound, "human_pause", new=AsyncMock()),
+            # 1: apply_btn, 2: unauth_prompt, 3: location-gated, 4: relocate,
+            # 5: pitch textarea, 6: form submit (None), 7: modal_loc submit (None),
+            # 8: page fallback submit, 9: instant_confirmation (None)
+            patch.object(
+                wellfound,
+                "first_visible",
+                new=AsyncMock(side_effect=[apply_btn, None, None, None, None, None, None, submit_btn, None]),
+            ),
+        ):
+            outcome = await platform.apply_to_job(
+                target_job,
+                "Wellfound Unified (AI & Full Stack)",
+                pre_submit_check=lambda _j: FilterDecision(passed=True),
+            )
+
+        self.assertEqual(outcome.status, ApplicationStatus.APPLIED)
+        self.assertEqual(apply_btn.click.await_count, 2)
+        submit_btn.click.assert_awaited_once()
+
+
 

@@ -88,7 +88,11 @@ def _settings_api_key(explicit: str | None) -> str:
 def is_immediate_joiner(notice_label: str) -> bool:
     """True when the configured notice means 'can start right away'."""
     low = (notice_label or "").strip().lower()
-    return low in ("immediate", "immediate joiner", "0 days", "0 day", "0-days") or low.startswith("0 ")
+    return (
+        "immediate" in low
+        or low in ("0 days", "0 day", "0-days")
+        or low.startswith("0 ")
+    )
 
 
 def extract_name_from_email(email: str | None) -> str:
@@ -192,6 +196,8 @@ def applicant_snapshot() -> ApplicantSnapshot:
         candidate = config.candidate
         notice_label = candidate.notice_label or ""
         current_ctc = candidate.current_ctc or ""
+        if current_ctc and "lpa" not in current_ctc.lower() and re.fullmatch(r"\d+(?:\.\d+)?", current_ctc.strip()):
+            current_ctc = f"{current_ctc.strip()} LPA"
         expected_ctc = candidate.expected_ctc_display or ""
     except (AttributeError, ValueError):
         pass
@@ -393,6 +399,14 @@ def _sanitize_stack_line(m: re.Match, require_ai: bool = False) -> str:
     return f"{prefix}{', '.join(kept) or SAFE_AI_STACK}"
 
 
+def strip_em_dashes(text: str) -> str:
+    """Replace em dashes (—) with natural commas/hyphens so copy reads human-written."""
+    if not text or "\u2014" not in text:
+        return text
+    cleaned = re.sub(r"(?<=\d)\s*\u2014\s*(?=\d)", "-", text)
+    return re.sub(r"\s*\u2014\s*", ", ", cleaned)
+
+
 def finalize_email_body(text: str, who: ApplicantSnapshot | None = None, role_name: str = "") -> str:
     """Post-process email copy produced by Gemini.
     Guarantees clean formatting, non-fluffy wording, proper Contact single line,
@@ -404,9 +418,10 @@ def finalize_email_body(text: str, who: ApplicantSnapshot | None = None, role_na
     if who is None:
         who = applicant_snapshot()
 
-    # 1. Clean markdown fences
+    # 1. Clean markdown fences and em dashes (recruiters flag em dashes as AI-written)
     cleaned = text.strip()
     cleaned = re.sub(r"```[a-zA-Z]*", "", cleaned).strip()
+    cleaned = strip_em_dashes(cleaned)
 
     # 2. Fix broken mobile / phone / contact lines where newline followed the label
     cleaned = re.sub(
@@ -642,7 +657,7 @@ class GeminiWriter:
                 extra_role_guidance = ""
             else:
                 intro_specialty = (
-                    "specialized in building production web applications end-to-end—developing "
+                    "specialized in building production web applications end-to-end, developing "
                     "responsive interfaces in React and scalable backend services with "
                     "Node.js, Express, TypeScript, and MongoDB/PostgreSQL"
                 )
@@ -709,6 +724,7 @@ RULES FOR THE EMAIL:
    LinkedIn: {who.linkedin}
 
 8. FORBIDDEN:
+   - NEVER use em dashes (—); use commas, periods, or normal hyphens (-) instead.
    - Buzzwords: algorithms, business process workflows, architectures, passionate, cutting-edge, synergy, leverage, rockstar, ninja, guru, delve, testament, thrilled, robust, game-changer, world-class, esteemed, utmost, spearheaded.
    - Sob stories, hustle drama, or begging paragraphs.
    - Never invent metrics, percentages, user counts, or company names.
@@ -810,7 +826,8 @@ RULES FOR THE {platform_label.upper()} PITCH:
    - NEVER mention compensation, CTC, or salary figures (anchors compensation prematurely).
    - NEVER include mobile phone numbers or email addresses in the text (already on the profile card).
    - NEVER create a "Quick Candidate Snapshot" bullet list with HR screening metadata.
-   - NEVER repeat the target company name in the applicant's experience line (e.g. do NOT write "(Fullstack AI/GenAI Engineer – {clean_co})").
+   - NEVER repeat the target company name in the applicant's experience line (e.g. do NOT write "(Fullstack AI/GenAI Engineer - {clean_co})").
+   - NEVER use em dashes (—); use commas, periods, or normal hyphens (-) instead.
    - Buzzwords: passionate, cutting-edge, synergy, leverage, rockstar, ninja, guru, delve, testament, thrilled, robust.
    - Sob stories or begging paragraphs.
 8. Length: Concise, high signal, around 90-130 words.
@@ -917,7 +934,7 @@ RULES FOR THE {platform_label.upper()} PITCH:
                                     clean_lines.pop(0)
                                 while clean_lines and not clean_lines[-1].strip():
                                     clean_lines.pop()
-                                cleaned_text = "\n".join(clean_lines).strip()
+                                cleaned_text = strip_em_dashes("\n".join(clean_lines).strip())
                                 self._server_errors = 0
                                 log.info(
                                     log_tag,

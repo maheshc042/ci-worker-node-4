@@ -1889,6 +1889,7 @@ Mahesh Chitakoti
         self.assertIn("- Contact: +91 9481777227 | maheshrwd042@gmail.com", finalized)
         self.assertIn("GitHub: https://github.com/maheshchichkoti", finalized)
         self.assertIn("LinkedIn: https://www.linkedin.com/in/maheshchitakoti", finalized)
+        self.assertNotIn("\u2014", finalized)
 
     def test_finalize_email_body_strips_unsupported_ml_claims(self):
         """Generated copy must never claim model-training tooling the resume lacks."""

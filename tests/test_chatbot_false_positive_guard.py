@@ -740,6 +740,67 @@ class TestChatbotFalsePositiveGuard(unittest.IsolatedAsyncioTestCase):
         opt_c.click.assert_not_awaited()
         handler._submit.assert_awaited_once()
 
+    async def test_chatbot_exits_fast_on_apply_error_toast(self):
+        """Visible Naukri rejection toast terminates the chatbot loop immediately
+        instead of stalling for several rounds."""
+        page = MagicMock()
+        handler = cb_mod.ChatbotHandler(
+            page, MagicMock(), RunPolicy(dry_run=False, side_effects_enabled=True)
+        )
+        toast = MagicMock()
+        drawer = MagicMock()
+
+        async def _fake_first_visible(target, selectors, timeout_ms=0):
+            if selectors is cb_mod.S.CHATBOT_DRAWER:
+                return drawer
+            if selectors is cb_mod.S.APPLY_ERROR_TOAST:
+                return toast
+            return None
+
+        with (
+            patch.object(cb_mod, "first_visible", side_effect=_fake_first_visible),
+            patch.object(
+                cb_mod,
+                "safe_text",
+                new=AsyncMock(return_value="Oops! Your application was not accepted due to incomplete information."),
+            ),
+            patch.object(cb_mod.asyncio, "sleep", new=AsyncMock()),
+        ):
+            result = await handler.run()
+
+        self.assertFalse(result.completed)
+        self.assertIn("not accepted", result.error)
+
+    async def test_submit_waits_for_send_disabled_class_to_clear(self):
+        """React Save container starts with div.send.disabled while typing settles;
+        _submit polls until enabled before clicking."""
+        page = MagicMock()
+        handler = cb_mod.ChatbotHandler(
+            page, MagicMock(), RunPolicy(dry_run=False, side_effects_enabled=True)
+        )
+        locator = MagicMock()
+        locator.count = AsyncMock(return_value=1)
+        locator.is_visible = AsyncMock(return_value=True)
+        locator.evaluate = AsyncMock(side_effect=[True, True, False])
+        locator.click = AsyncMock()
+        drawer = MagicMock()
+        drawer.locator = MagicMock(return_value=MagicMock(first=locator))
+
+        async def _fake_first_visible(target, selectors, timeout_ms=0):
+            return drawer if selectors is cb_mod.S.CHATBOT_DRAWER else None
+
+        with (
+            patch.object(cb_mod, "first_visible", side_effect=_fake_first_visible),
+            patch.object(handler, "_dismiss_blocking_overlays", new=AsyncMock()),
+            patch.object(cb_mod.asyncio, "sleep", new=AsyncMock()) as mock_sleep,
+        ):
+            ok = await handler._submit()
+
+        self.assertTrue(ok)
+        self.assertEqual(locator.evaluate.await_count, 3)
+        self.assertEqual(mock_sleep.await_count, 2)
+        locator.click.assert_awaited_once()
+
 if __name__ == "__main__":
     unittest.main()
 
