@@ -46,7 +46,7 @@ from ..core.run_policy import RunPolicy
 from ..linkedin.analyzer import is_abroad_onsite
 from ..logging_setup import get_logger
 from ..naukri.parser import extract_jd_experience
-from .base import BaseJobPlatform
+from .base import BaseJobPlatform, PlatformWalledError
 
 log = get_logger(__name__)
 
@@ -332,6 +332,7 @@ class LinkedInPlatform(BaseJobPlatform):
         self.days = cfg_days if cfg_days is not None else days
         self._submission_attempts: set[str] = set()
         self._screening_review: list[dict] = []
+        self._signed_out_streak: int = 0
 
     @property
     def platform_name(self) -> str:
@@ -1145,8 +1146,8 @@ class LinkedInPlatform(BaseJobPlatform):
             passes = [("Default Track", FULL_TARGET_QUERY)]
 
         target_applies = profile.platform_limits.get(self.platform_name, 50)
-        scrape_target = max(125, int(target_applies * 2.5))
-        pages_per_pass = 6
+        scrape_target = max(50, int(target_applies * 2.5))
+        pages_per_pass = 3
 
         log.info(
             "linkedin.fetch.start",
@@ -1203,7 +1204,7 @@ class LinkedInPlatform(BaseJobPlatform):
 
                     if not await linkedin_signed_in(self.page):
                         log.warning("linkedin.fetch.signed_out_or_challenged", pass_name=pass_name, url=self.page.url)
-                        break
+                        raise PlatformWalledError("linkedin authentication was lost before job search")
 
                     page_added = await self._scroll_and_extract_cards(scrape_target, exclude_job_ids, seen_ids, jobs)
                     log.info("linkedin.fetch.page_done", pass_name=pass_name, page=1, added=page_added, total=len(jobs))
@@ -1489,6 +1490,9 @@ class LinkedInPlatform(BaseJobPlatform):
         except Exception as exc:
             return ApplyOutcome(ApplicationStatus.FAILED, detail=f"LinkedIn listing navigation failed: {exc!s}")
         if _linkedin_auth_wall(self.page.url):
+            self._signed_out_streak = getattr(self, "_signed_out_streak", 0) + 1
+            if self._signed_out_streak >= 2:
+                raise PlatformWalledError("linkedin authentication was lost mid-run (redirected to sign-in)")
             return ApplyOutcome(ApplicationStatus.FAILED, detail="LinkedIn listing redirected to sign-in or a security check")
         current = urllib.parse.urlsplit(self.page.url)
         if not _is_linkedin_host(current.hostname) or current.path.rstrip("/") != f"/jobs/view/{raw_id}":
@@ -1515,11 +1519,16 @@ class LinkedInPlatform(BaseJobPlatform):
             shot = await self.artifacts.capture_failure(
                 self.page, "linkedin-detail-unavailable", profile_name, job.job_id,
             ) if getattr(self, "artifacts", None) else None
+            if guest:
+                self._signed_out_streak = getattr(self, "_signed_out_streak", 0) + 1
+                if self._signed_out_streak >= 2:
+                    raise PlatformWalledError("linkedin authentication was lost mid-run (served signed-out listings)")
             return ApplyOutcome(
                 ApplicationStatus.FAILED,
                 detail="LinkedIn served a signed-out listing" if guest else "LinkedIn target job description did not load",
                 screenshot_path=shot,
             )
+        self._signed_out_streak = 0
         # Persist form links + recruiter emails (return value was discarded).
         links, emails = extract_description_metadata(job.description)
         job.form_links = links

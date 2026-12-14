@@ -887,7 +887,9 @@ class WellfoundPlatform(BaseJobPlatform):
         ], timeout_ms=300)
         if active is not None:
             return "unknown", None
-        receipt = await first_visible(detail, _APPLIED_JOB_MARKERS, timeout_ms=3000)
+        # Undo and active Apply are already absent, so allow extra SPA hydration
+        # time for the persisted Applied badge to finish rendering.
+        receipt = await first_visible(detail, _APPLIED_JOB_MARKERS, timeout_ms=8000)
         return ("applied", None) if receipt is not None else ("unknown", None)
 
     async def _verify_application(self, job: Job, *, wait_pending: bool = True) -> str:

@@ -533,8 +533,12 @@ class AnswerEngine:
             return prior
 
         quantitative_tenure = _EXPERIENCE_INTENT.search(text) and (
-            _NUMBER.search(text)
-            or re.search(r"\bhow\s+(?:many|much|long)\b|\bnumber\s+of\b", text)
+            re.search(r"\bhow\s+(?:many|much|long)\b|\bnumber\s+of\b", text)
+            or re.search(
+                r"\b\d+(?:\.\d+)?\s*(?:\+|to\s*\d+|-\s*\d+)?\s*(?:years?|yrs?|months?)\b",
+                text,
+            )
+            or (_NUMBER.search(text) and not re.match(r"^(?:do|did|have|are)\b", text))
         )
         if quantitative_tenure:
             tenure = self._resolve_experience(text, ScreeningQuestion(text, "text", []))

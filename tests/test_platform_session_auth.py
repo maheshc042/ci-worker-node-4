@@ -178,3 +178,29 @@ class TestPlatformSessionAuth(unittest.IsolatedAsyncioTestCase):
             if getattr(const, "co_name", "") == "_main":
                 names_in_main_closure.extend(const.co_cellvars)
         self.assertNotIn("RunPolicy", names_in_main_closure)
+
+    async def test_linkedin_signed_out_streak_raises_platform_walled(self):
+        from unittest.mock import patch
+        from naukri_agent.core.models import ApplicationStatus, Job
+        from naukri_agent.core.run_policy import RunPolicy
+        from naukri_agent.platforms.base import PlatformWalledError
+        from naukri_agent.platforms import linkedin
+
+        plat = object.__new__(linkedin.LinkedInPlatform)
+        plat.policy = RunPolicy(dry_run=False, side_effects_enabled=True)
+        plat._metrics = None
+        plat._submission_attempts = set()
+        plat._screening_review = []
+        plat.artifacts = MagicMock(capture_failure=AsyncMock(return_value="/tmp/li.png"))
+        plat.page = MagicMock(url="https://www.linkedin.com/jobs/view/4499942234/", goto=AsyncMock())
+
+        job = Job("linkedin-4499942234", "Node.js Engineer", "Acme", "https://www.linkedin.com/jobs/view/4499942234/")
+        with (
+            patch.object(linkedin, "first_visible", new=AsyncMock(side_effect=[None, MagicMock(), None, MagicMock()])),
+            patch.object(linkedin, "safe_text", new=AsyncMock(return_value="")),
+        ):
+            first_out = await plat.apply_to_job(job, "Full Stack")
+            self.assertEqual(first_out.status, ApplicationStatus.FAILED)
+            self.assertEqual(first_out.detail, "LinkedIn served a signed-out listing")
+            with self.assertRaises(PlatformWalledError):
+                await plat.apply_to_job(job, "Full Stack")

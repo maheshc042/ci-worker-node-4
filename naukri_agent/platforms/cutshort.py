@@ -3076,6 +3076,7 @@ class CutshortPlatform(BaseJobPlatform):
             seen_jobs = set()
         at_end = False
         consecutive_stale = 0
+        last_opened_href = ""
         # Use the conversation row's company and full job title, not its changing preview.
         while deadline is None or monotonic() < deadline:
             previous_count = len(processed)
@@ -3188,13 +3189,10 @@ class CutshortPlatform(BaseJobPlatform):
                             pass
 
                     if new_inbox_layout:
-                        prev_href = ""
-                        cur_vjd = self.page.locator("a[href*='/job/']:text-is('View full job description'):visible").first
-                        try:
-                            if await cur_vjd.count() > 0:
-                                prev_href = await cur_vjd.get_attribute("href", timeout=500) or ""
-                        except Exception:
-                            prev_href = ""
+                        # Only compare against a thread we actually opened earlier in this scan;
+                        # Cutshort auto-selects row 0 on initial load so reading cur_vjd before the
+                        # first click would prevent row 0's href from looking "switched".
+                        prev_href = last_opened_href
                         aria_label = item.get("aria_label") or ""
                         click_target = rows.filter(
                             has=self.page.get_by_text(title, exact=True),
@@ -3203,6 +3201,8 @@ class CutshortPlatform(BaseJobPlatform):
                         pane, href = await self._resolve_message_pane(
                             title, company, prev_href=prev_href, unique_row_title=True, timeout_ms=4000,
                         )
+                        if href:
+                            last_opened_href = href
                         row_count = 1
                     else:
                         alt_label = item.get("alt") or f"{company} profile picture"
@@ -3211,15 +3211,7 @@ class CutshortPlatform(BaseJobPlatform):
                         )
                         row_count = await row.count() if isinstance(row, Locator) else None
                         if isinstance(row_count, int):
-                            prev_href = ""
-                            cur_vjd = self.page.locator("div[class*='sc-259ba717-13']:visible").get_by_text(
-                                "View full job description", exact=True,
-                            ).first
-                            try:
-                                if await cur_vjd.count() > 0:
-                                    prev_href = await cur_vjd.get_attribute("href", timeout=500) or ""
-                            except Exception:
-                                prev_href = ""
+                            prev_href = last_opened_href
                             click_target = row
                             if row_count != 1 and "dom_idx" in item:
                                 indexed = rows.nth(item["dom_idx"])
@@ -3252,8 +3244,10 @@ class CutshortPlatform(BaseJobPlatform):
                                 pane, href = await self._resolve_message_pane(
                                     title, company, prev_href=prev_href, unique_row_title=unique_row_title,
                                 )
-                            if row_count > 1 and (not href or href == prev_href):
+                            if row_count > 1 and (not href or (prev_href and href == prev_href)):
                                 raise ValueError("Duplicate Cutshort conversation rows did not resolve to a new job link")
+                            if href:
+                                last_opened_href = href
                         else:
                             await row.click(timeout=4000)
                             pane = self.page.locator("div[class*='sc-259ba717-13']:visible").filter(

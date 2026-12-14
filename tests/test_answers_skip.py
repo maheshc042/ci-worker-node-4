@@ -2260,6 +2260,86 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
             )).value,
             "Yes",
         )
+        # Run 933 (#1282): version digits in product names must not hijack Do-you-have checks
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Do you have Experience in IBM ELM7?", "text")).value, "No")
+        self.assertIsNone(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in IBM ELM7?", "text")))
+
+
+class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):
+    async def test_cutshort_new_inbox_layout_opens_preselected_first_row(self):
+        """When Cutshort auto-selects row 0 on initial page load and styled-components
+        hashes rotate (structural_fallback), row 0 still resolves cleanly without
+        tripping the cross-thread href-switch guard."""
+        from time import monotonic
+        from unittest.mock import AsyncMock, MagicMock
+        from playwright.async_api import async_playwright
+        from naukri_agent.platforms.cutshort import CutshortPlatform
+
+        html = """<!doctype html><html><body>
+        <div id="tabpanel-awaiting" role="tabpanel">
+          <button aria-label="Software Craftsperson/Typescript- II at Incubyte, last updated 1 hour ago">
+            Software Craftsperson/Typescript- II at Incubyte
+          </button>
+          <button aria-label="AI Engineer at Macrosense, last updated 2 hours ago">
+            AI Engineer at Macrosense
+          </button>
+        </div>
+        <div id="main-pane">
+          <div>Incubyte</div>
+          <div>Software Craftsperson/Typescript- II</div>
+          <div>Got hired</div>
+          <a href="https://cutshort.io/job/incubyte-ts">View full job description</a>
+          <div id="message_response_type_screening"></div>
+        </div>
+        <script>
+        const panes = {
+          0: `<div>Incubyte</div><div>Software Craftsperson/Typescript- II</div><div>Got hired</div><a href="https://cutshort.io/job/incubyte-ts">View full job description</a>`,
+          1: `<div>Macrosense</div><div>AI Engineer</div><div>Got hired</div><a href="https://cutshort.io/job/macrosense-ai">View full job description</a>`,
+        };
+        document.querySelectorAll("button[aria-label]").forEach((btn, idx) => {
+          btn.addEventListener("click", () => {
+            document.getElementById("main-pane").innerHTML = panes[idx];
+          });
+        });
+        </script>
+        </body></html>"""
+
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(headless=True)
+            page = await browser.new_page()
+            try:
+                await page.set_content(html)
+                plat = object.__new__(CutshortPlatform)
+                plat.page = page
+                plat.artifacts = MagicMock(dump_html=AsyncMock())
+                plat.questionnaire_stats = dict(
+                    checked=0, submitted=0, already_submitted=0,
+                    stale=0, unknown_age=0, unconfirmed=0, incomplete=0,
+                )
+                opened = []
+
+                async def fake_answer(pane, key, unanswered, expected_questionnaire, **kwargs):
+                    opened.append(key)
+                    return True
+
+                plat._answer_current_chat = fake_answer
+                await plat._scan_message_rows(
+                    page.locator("#tabpanel-awaiting"),
+                    set(),
+                    [],
+                    deadline=monotonic() + 20.0,
+                    pending=True,
+                )
+                self.assertEqual(plat.questionnaire_stats["unconfirmed"], 0)
+                self.assertEqual(
+                    opened,
+                    [
+                        ("Incubyte", "Software Craftsperson/Typescript- II"),
+                        ("Macrosense", "AI Engineer"),
+                    ],
+                )
+            finally:
+                await browser.close()
 
 
 if __name__ == "__main__":
