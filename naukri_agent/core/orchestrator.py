@@ -1097,9 +1097,7 @@ class Orchestrator:
         )
         try:
             result = await refresher.refresh()
-        except FatalAgentError:
-            raise
-        except StopRun:
+        except (FatalAgentError, StopRun, PlatformWalledError):
             raise
         except Exception as exc:
             log.warning("profile.refresh_crashed", error=str(exc)[:250])
@@ -1606,9 +1604,7 @@ class Orchestrator:
                         job, profile, filters, platform, page, artifacts,
                         rank_score=rjob.score,
                     )
-                except FatalAgentError:
-                    raise
-                except StopRun:
+                except (FatalAgentError, StopRun, PlatformWalledError):
                     raise
                 except Exception as exc:
                     log.exception("job.unhandled_processing_error", job_id=job.job_id, error=str(exc))
@@ -1785,7 +1781,7 @@ class Orchestrator:
                     job, profile, filters, platform, page, artifacts,
                     count_metrics=False,
                 )
-            except (FatalAgentError, StopRun):
+            except (FatalAgentError, StopRun, PlatformWalledError):
                 raise
             except Exception as exc:
                 log.exception("job.retry_unhandled_error", job_id=job.job_id, error=str(exc))
@@ -1953,9 +1949,7 @@ class Orchestrator:
                 )
 
 
-        except FatalAgentError:
-            raise
-        except StopRun:
+        except (FatalAgentError, StopRun, PlatformWalledError):
             raise
         except Exception as exc:
             shot = await artifacts.capture_failure(page, "job-crash", profile.name, job.job_id)

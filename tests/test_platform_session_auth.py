@@ -179,14 +179,16 @@ class TestPlatformSessionAuth(unittest.IsolatedAsyncioTestCase):
                 names_in_main_closure.extend(const.co_cellvars)
         self.assertNotIn("RunPolicy", names_in_main_closure)
 
-    async def test_linkedin_signed_out_streak_raises_platform_walled(self):
+    async def test_linkedin_signed_out_feed_raises_platform_walled_and_orchestrator_propagates(self):
         from unittest.mock import patch
         from naukri_agent.core.models import ApplicationStatus, Job
+        from naukri_agent.core.orchestrator import Orchestrator
         from naukri_agent.core.run_policy import RunPolicy
         from naukri_agent.platforms.base import PlatformWalledError
         from naukri_agent.platforms import linkedin
 
         plat = object.__new__(linkedin.LinkedInPlatform)
+        plat.platform_name_val = "linkedin"
         plat.policy = RunPolicy(dry_run=False, side_effects_enabled=True)
         plat._metrics = None
         plat._submission_attempts = set()
@@ -195,12 +197,47 @@ class TestPlatformSessionAuth(unittest.IsolatedAsyncioTestCase):
         plat.page = MagicMock(url="https://www.linkedin.com/jobs/view/4499942234/", goto=AsyncMock())
 
         job = Job("linkedin-4499942234", "Node.js Engineer", "Acme", "https://www.linkedin.com/jobs/view/4499942234/")
+
+        # Case 1: /feed/ is genuinely signed out -> raises PlatformWalledError immediately on 1st job
         with (
-            patch.object(linkedin, "first_visible", new=AsyncMock(side_effect=[None, MagicMock(), None, MagicMock()])),
+            patch.object(linkedin, "first_visible", new=AsyncMock(side_effect=[None, MagicMock()])),
             patch.object(linkedin, "safe_text", new=AsyncMock(return_value="")),
+            patch.object(linkedin, "linkedin_signed_in", new=AsyncMock(return_value=False)),
         ):
-            first_out = await plat.apply_to_job(job, "Full Stack")
-            self.assertEqual(first_out.status, ApplicationStatus.FAILED)
-            self.assertEqual(first_out.detail, "LinkedIn served a signed-out listing")
             with self.assertRaises(PlatformWalledError):
                 await plat.apply_to_job(job, "Full Stack")
+
+        # Case 2: transient guest view while /feed/ is still signed in -> reloads target listing and succeeds
+        with (
+            patch.object(linkedin, "first_visible", new=AsyncMock(side_effect=[None, MagicMock(), MagicMock()])),
+            patch.object(linkedin, "safe_text", new=AsyncMock(side_effect=["", "Node.js backend role", ""])),
+            patch.object(linkedin, "linkedin_signed_in", new=AsyncMock(return_value=True)),
+            patch.object(linkedin, "human_pause", new=AsyncMock()),
+            patch.object(plat, "_fit_check", new=AsyncMock(return_value=MagicMock(status=ApplicationStatus.SKIPPED)), create=True),
+        ):
+            # After reload recovers description cleanly, ensure it doesn't raise PlatformWalledError
+            plat.apply_dry = False
+            plat.pre_check = None
+            plat.answers = MagicMock()
+            # Stop right after top_meta/fit check via pre_submit_check returning SKIPPED
+            from naukri_agent.core.models import FilterDecision, SkipReason
+            out = await plat.apply_to_job(
+                job,
+                "Full Stack",
+                pre_submit_check=lambda _j: FilterDecision(False, SkipReason.FILTER_DESCRIPTION, "ok"),
+            )
+            self.assertEqual(out.status, ApplicationStatus.SKIPPED)
+            self.assertEqual(plat._signed_out_streak, 0)
+
+        # Case 3: Orchestrator._process_job propagates PlatformWalledError (never swallows as FAILED)
+        orch = Orchestrator.__new__(Orchestrator)
+        orch.stats = MagicMock()
+        orch.repo = MagicMock()
+        failing_plat = MagicMock(
+            platform_name="linkedin",
+            apply_to_job=AsyncMock(side_effect=PlatformWalledError("lost auth")),
+        )
+        filters = MagicMock(evaluate_card=MagicMock(return_value=MagicMock(passed=True)))
+        prof = MagicMock(name="Full Stack / Web Developer")
+        with self.assertRaises(PlatformWalledError):
+            await orch._process_job(job, prof, filters, failing_plat, plat.page, MagicMock())

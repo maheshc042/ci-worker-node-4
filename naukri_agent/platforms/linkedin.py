@@ -1516,18 +1516,51 @@ class LinkedInPlatform(BaseJobPlatform):
         job.description = await safe_text(desc_el)
         if not job.description:
             guest = await first_visible(self.page, [_LINKEDIN_GUEST_NAV], timeout_ms=1000)
-            shot = await self.artifacts.capture_failure(
-                self.page, "linkedin-detail-unavailable", profile_name, job.job_id,
-            ) if getattr(self, "artifacts", None) else None
             if guest:
-                self._signed_out_streak = getattr(self, "_signed_out_streak", 0) + 1
-                if self._signed_out_streak >= 2:
-                    raise PlatformWalledError("linkedin authentication was lost mid-run (served signed-out listings)")
-            return ApplyOutcome(
-                ApplicationStatus.FAILED,
-                detail="LinkedIn served a signed-out listing" if guest else "LinkedIn target job description did not load",
-                screenshot_path=shot,
-            )
+                # Probe /feed/ to distinguish a transient guest-cached listing from true session loss.
+                signed_in_feed = False
+                try:
+                    await self.page.goto("https://www.linkedin.com/feed/", wait_until="domcontentloaded", timeout=15000)
+                    signed_in_feed = await linkedin_signed_in(self.page, timeout_ms=2500)
+                except Exception:
+                    signed_in_feed = False
+                if not signed_in_feed:
+                    raise PlatformWalledError("linkedin authentication was lost mid-run (served signed-out listing)")
+                # Session is still alive: reload the target listing once before giving up.
+                try:
+                    await self.page.goto(listing_url, wait_until="domcontentloaded", timeout=20000)
+                    await human_pause(1000, 1500)
+                    desc_el = await first_visible(
+                        self.page,
+                        [
+                            "#job-details",
+                            ".jobs-description__content",
+                            ".jobs-box__html-content",
+                            "article.jobs-description__container",
+                            "div.jobs-description-content__text",
+                            "div[data-testid='expandable-text-box']",
+                            "div[class*='jobs-description']",
+                            "h2:text-is('About the job') >> xpath=../following-sibling::*[1] >> [data-testid=expandable-text-box]",
+                        ],
+                        timeout_ms=8000,
+                    )
+                    job.description = await safe_text(desc_el)
+                except Exception:
+                    job.description = ""
+            if not job.description:
+                guest = guest or await first_visible(self.page, [_LINKEDIN_GUEST_NAV], timeout_ms=1000)
+                shot = await self.artifacts.capture_failure(
+                    self.page, "linkedin-detail-unavailable", profile_name, job.job_id,
+                ) if getattr(self, "artifacts", None) else None
+                if guest:
+                    self._signed_out_streak = getattr(self, "_signed_out_streak", 0) + 1
+                    if self._signed_out_streak >= 2:
+                        raise PlatformWalledError("linkedin authentication was lost mid-run (served signed-out listings)")
+                return ApplyOutcome(
+                    ApplicationStatus.FAILED,
+                    detail="LinkedIn served a signed-out listing" if guest else "LinkedIn target job description did not load",
+                    screenshot_path=shot,
+                )
         self._signed_out_streak = 0
         # Persist form links + recruiter emails (return value was discarded).
         links, emails = extract_description_metadata(job.description)

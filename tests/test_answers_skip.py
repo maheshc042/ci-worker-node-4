@@ -2263,6 +2263,10 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         # Run 933 (#1282): version digits in product names must not hijack Do-you-have checks
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("Do you have Experience in IBM ELM7?", "text")).value, "No")
         self.assertIsNone(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in IBM ELM7?", "text")))
+        # Run 935 (#1283-#1285)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you worked with PostGIS or other geospatial data (maps, pipelines, coordinates)?", "text")).value, "No")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Hubspot?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years experience in application Support?", "text")).value, "0")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

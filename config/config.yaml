@@ -1283,6 +1283,8 @@ answers:
   # Run 928-931 / Questions #1277-#1279 trained 2026-12-14
   "re:other tech\\s*stack experience|other techstack": "FastAPI, Next.js, LangGraph, RAG pipelines, Qdrant, PostgreSQL (pgvector), Redis, Docker, and GitHub Actions CI/CD"
   "re:test management domain|from test management": "No"
+  # Run 935 / Question #1283 trained 2026-12-15
+  "re:worked with postgis|postgis|geospatial data": "No"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1596,6 +1598,8 @@ experience:
     banking sector: 0
     banking: 0
     mysql: 0  # Resumes list PostgreSQL/SQL, not MySQL (change to 1-3 if claiming MySQL tenure)
+    hubspot: 0
+    application support: 0
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and
