@@ -1285,6 +1285,15 @@ answers:
   "re:test management domain|from test management": "No"
   # Run 935 / Question #1283 trained 2026-12-15
   "re:worked with postgis|postgis|geospatial data": "No"
+  # Run 936-943 / Questions #1286-#1298 trained 2026-12-17
+  "re:ranks in any competitive exams": "N/A"
+  "re:^what is your current city\\s*\\??$": "Bengaluru"
+  "re:how much is your total it work experience": "3"
+  "re:fintech/banking/insurance": "No"
+  "re:please apply if you have [4-9]\\d*\\+?\\s*years": "No"
+  "re:(?:drop|share|provide|enter) your linkedin": "https://www.linkedin.com/in/maheshchitakoti"
+  "re:multi[- ]?tenancy.*roles.*permissions|roles,? permissions and audit trails": "Yes, implemented multi-tenant RBAC (OAuth 2.0/JWT), permission scoping, and audit logging in Node.js and FastAPI systems."
+  "re:top \\d+% performer (?:academically|professionally)": "No"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1600,6 +1609,10 @@ experience:
     mysql: 0  # Resumes list PostgreSQL/SQL, not MySQL (change to 1-3 if claiming MySQL tenure)
     hubspot: 0
     application support: 0
+    dialogflow: 0
+    5g: 0
+    aiml: 2
+    software developer: 3
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and

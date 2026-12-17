@@ -2114,6 +2114,18 @@ class AnswerEngine:
         document verification worse than never applying. Bachelor-level and
         generic degree questions resolve Yes.
         """
+        if re.fullmatch(r"(?:what\s+is\s+(?:your\s+)?)?(?:highest\s+)?educational\s+qualification\s*\??", text):
+            for candidate in (
+                "Computer Science or related",
+                "B.E/B.Tech",
+                "B.Tech/B.E.",
+                "B.E. in Computer Science Engineering",
+                "Bachelor",
+            ):
+                fitted = self._fit_to_options(candidate, question, "intent:education_qualification", "intent-map")
+                if fitted is not None:
+                    log.info("answers.education_qualification", question=question.text[:100], value=fitted.value)
+                    return fitted
         if not re.search(
             r"\b(bachelor'?s?|master'?s?|mba|b\.?\s*e\b|b\.?\s*tech|btech|m\.?\s*tech|degree|graduat\w+)\b",
             text,

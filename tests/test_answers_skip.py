@@ -2267,6 +2267,35 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you worked with PostGIS or other geospatial data (maps, pipelines, coordinates)?", "text")).value, "No")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Hubspot?", "text")).value, "0")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years experience in application Support?", "text")).value, "0")
+        # Run 936-943 (#1286-#1298, #1301)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Please give all ranks in any competitive exams you have taken (e. g. EAMCET 4,294, Polycet 304, GMAT 690).", "text")).value, "N/A")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Dialogflow?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("what is your current city ?", "text")).value, "Bengaluru")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of work experience do you have with 5G?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of work experience do you have with AIML?", "text")).value, "2")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How much is your total IT work experience?", "text")).value, "3")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Are you from fintech/banking/insurance or similar  domain", "radio", ["Yes", "No"])).value, "No")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Please apply if you have 7 years of experience", "text")).value, "No")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Please drop your LinkedIn", "text")).value, "https://www.linkedin.com/in/maheshchitakoti")
+        self.assertIn("RBAC", ai_eng.resolve(ScreeningQuestion("Have you designed application architecture involving multi-tenancy, roles, permissions and audit trails?", "text")).value)
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion(
+                "Educational Qualification",
+                "radio",
+                ["B.E/BTech Electrical /Electronics", "M.E/M.Tech Electronics/Electrical", "Computer Science or related", "Others"],
+            )).value,
+            "Computer Science or related",
+        )
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Were you a top 5% performer academically in your class?", "radio", ["Yes", "No"])).value, "No")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Are you a top 5% performer professionally in your current company?", "radio", ["Yes", "No"])).value, "No")
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion(
+                "How many years of experience do you have as Software Developer ?",
+                "radio",
+                ["No experience", "<3 years", "3-4 years", "4-5 years", ">5 years"],
+            )).value,
+            "3-4 years",
+        )
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

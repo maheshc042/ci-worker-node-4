@@ -4881,6 +4881,49 @@ class TestCutshortPitchApplication(unittest.IsolatedAsyncioTestCase):
             call("https://cutshort.io/profile/all-jobs", wait_until="domcontentloaded"),
         ])
 
+    async def test_verify_data_wizard_advances_to_pitch_modal(self):
+        """Cutshort's two-step 'Please verify your data before applying' modal
+        selects 'Not working currently', checks declaration, clicks 'Save and continue'
+        / 'Apply without completing profile', and returns the real pitch modal."""
+        from unittest.mock import patch
+        from naukri_agent.platforms import cutshort as cs_mod
+        from naukri_agent.platforms.cutshort import CutshortPlatform
+
+        plat = object.__new__(CutshortPlatform)
+        plat.page = MagicMock()
+
+        emp = MagicMock(click=AsyncMock())
+        decl = MagicMock(click=AsyncMock())
+        save_btn = MagicMock(scroll_into_view_if_needed=AsyncMock(), click=AsyncMock())
+        skip_btn = MagicMock(click=AsyncMock())
+        pitch_modal = MagicMock()
+
+        side_effects = [
+            emp, decl, None, save_btn, pitch_modal,   # Step 1: Save and continue
+            None, None, skip_btn, pitch_modal,        # Step 2: Apply without completing profile
+        ]
+        safe_texts = [
+            "Please verify your data before applying Looking for Full time Apply without completing profile Save and continue",
+            "You are applying for AI Engineer at Acme",
+        ]
+
+        with (
+            patch.object(cs_mod, "first_visible", new=AsyncMock(side_effect=side_effects)),
+            patch.object(cs_mod, "safe_text", new=AsyncMock(side_effect=safe_texts)),
+            patch.object(cs_mod, "human_pause", new=AsyncMock()),
+        ):
+            out_modal, out_text = await plat._advance_verify_data_modal(
+                MagicMock(),
+                "Please verify your data before applying Not working currently I hereby declare Save and continue",
+            )
+
+        self.assertIs(out_modal, pitch_modal)
+        self.assertIn("You are applying for AI Engineer at Acme", out_text)
+        emp.click.assert_awaited_once()
+        decl.click.assert_awaited_once()
+        save_btn.click.assert_awaited_once()
+        skip_btn.click.assert_awaited_once()
+
 
 class TestWalkinDetection(unittest.IsolatedAsyncioTestCase):
     """Run 498: a walk-in page recorded FAILED (no apply machinery found).

@@ -1829,10 +1829,16 @@ class CutshortPlatform(BaseJobPlatform):
     # matches the known overlay actions, never a generic close-everything
     # sweep that could dismiss an unrelated modal (e.g. a job pitch modal).
     async def _dismiss_dashboard_overlays(self) -> None:
-        if await self._dismiss_availability_prompt():
-            log.info("cutshort.overlay.availability_answered")
-        if await self._skip_feedback_survey():
-            log.info("cutshort.overlay.feedback_skipped")
+        for _ in range(3):
+            dismissed_any = False
+            if await self._dismiss_availability_prompt():
+                log.info("cutshort.overlay.availability_answered")
+                dismissed_any = True
+            if await self._skip_feedback_survey():
+                log.info("cutshort.overlay.feedback_skipped")
+                dismissed_any = True
+            if not dismissed_any:
+                break
 
     async def _dismiss_availability_prompt(self) -> bool:
         prompt = await first_visible(
@@ -1844,12 +1850,78 @@ class CutshortPlatform(BaseJobPlatform):
             log.info("cutshort.overlay.availability_skipped_dry_run")
             return False
         looking_btn = self.page.locator(
-            "button", has_text=re.compile(r"^\s*I am looking\s*$", re.I)
-        ).first
+            "#modal-root button, #modal-root [role='button'], button",
+            has_text=re.compile(r"^\s*I am looking\s*$", re.I),
+        ).locator("visible=true").first
         if await _safe_click(looking_btn):
+            await human_pause(400, 700)
             return True
         log.warning("cutshort.overlay.availability_button_missing")
         return False
+
+    async def _advance_verify_data_modal(self, modal, modal_text: str):
+        """Advance past Cutshort's periodic 'Please verify your data before applying' wizard."""
+        modal_selectors = [
+            "#modal__content",
+            "div.modal__wrapper",
+            "div[role='dialog']",
+            "div#modal-root > div",
+            "div#modal-root div[class*='Modal']",
+            "div#modal-root div[class*='modal']",
+            "div.modal-content",
+            "div[class*='modal']",
+            "form:has(textarea)",
+            "div:has(> textarea[name='message'])",
+        ]
+        for _ in range(3):
+            if not modal_text or "please verify your data before applying" not in modal_text.lower():
+                break
+            log.info("cutshort.apply.verify_data_wizard")
+            emp = await first_visible(self.page, ["#modal-root :text-is('Not working currently')"], timeout_ms=900)
+            if emp is not None:
+                try:
+                    await emp.click(force=True, timeout=2000)
+                    await human_pause(250, 450)
+                except Exception:
+                    pass
+            decl = await first_visible(self.page, ["#modal-root label:has-text('I hereby declare')"], timeout_ms=900)
+            if decl is not None:
+                try:
+                    await decl.click(force=True, timeout=2000)
+                    await human_pause(250, 450)
+                except Exception:
+                    pass
+            skip_step = await first_visible(
+                self.page, ["#modal-root :text-is('Apply without completing profile')"], timeout_ms=700,
+            )
+            if skip_step is not None:
+                try:
+                    await skip_step.click(force=True, timeout=2500)
+                    await human_pause(1500, 2200)
+                except Exception:
+                    break
+            else:
+                save_cont = await first_visible(
+                    self.page, ["#modal-root button:text-is('Save and continue')"], timeout_ms=1500,
+                )
+                if save_cont is not None:
+                    try:
+                        await save_cont.scroll_into_view_if_needed(timeout=1500)
+                    except Exception:
+                        pass
+                    try:
+                        await save_cont.click(force=True, timeout=2500)
+                    except Exception:
+                        try:
+                            await save_cont.evaluate("el => el.click()")
+                        except Exception:
+                            break
+                    await human_pause(1500, 2500)
+                else:
+                    break
+            modal = await first_visible(self.page, modal_selectors, timeout_ms=3500)
+            modal_text = (await safe_text(modal)).strip() if modal else ""
+        return modal, modal_text
 
     async def _skip_feedback_survey(self) -> bool:
         skipped = False
@@ -2233,13 +2305,14 @@ class CutshortPlatform(BaseJobPlatform):
                     await target_btn.evaluate("el => el.click()")
                 await human_pause(1500, 2500)
 
-            # Dismiss post-apply feedback survey if Cutshort intercepted the CTA click.
-            if await self._skip_feedback_survey() and target_btn:
+            # Dismiss dashboard overlays (availability prompt / feedback survey) if Cutshort intercepted the click.
+            await self._dismiss_dashboard_overlays()
+            if target_btn:
                 try:
                     mr_txt = await self.page.evaluate("() => (document.querySelector('#modal-root')?.innerText || '').trim()")
                 except Exception:
                     mr_txt = ""
-                if not mr_txt:
+                if not mr_txt and "/profile/all-jobs" not in self.page.url:
                     try:
                         await target_btn.evaluate("el => el.click()")
                         await human_pause(1200, 2000)
@@ -2289,6 +2362,7 @@ class CutshortPlatform(BaseJobPlatform):
                     except Exception:
                         await feed_apply.evaluate("el => el.click()")
                     await human_pause(1500, 2500)
+                    await self._dismiss_dashboard_overlays()
 
                     modal = await first_visible(
                         self.page,
@@ -2311,6 +2385,8 @@ class CutshortPlatform(BaseJobPlatform):
         if not modal_text and modal is not None:
             await human_pause(400, 700)
             modal_text = (await safe_text(modal)).strip()
+        if modal is not None and "please verify your data before applying" in modal_text.lower():
+            modal, modal_text = await self._advance_verify_data_modal(modal, modal_text)
 
         # Only treat typographic dashes as equivalent. Match the full role and employer.
         heading_text = " ".join(f"You are applying for {job.title} at {job.company}".split())
