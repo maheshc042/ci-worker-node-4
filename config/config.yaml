@@ -1294,6 +1294,25 @@ answers:
   "re:(?:drop|share|provide|enter) your linkedin": "https://www.linkedin.com/in/maheshchitakoti"
   "re:multi[- ]?tenancy.*roles.*permissions|roles,? permissions and audit trails": "Yes, implemented multi-tenant RBAC (OAuth 2.0/JWT), permission scoping, and audit logging in Node.js and FastAPI systems."
   "re:top \\d+% performer (?:academically|professionally)": "No"
+  # Run 945-949 / Questions #1302-#1324 trained 2026-12-19
+  "re:developed automation frameworks from scratch": "Yes"
+  "re:which automation platform have you used most extensively": "Other"
+  "re:experimented with ai agents.*langchain|langchain.*langgraph.*crewai": "Yes, built production AI agents and RAG workflows using LangChain, LangGraph, FastAPI, and vector search."
+  "re:primary scripting language": "Python"
+  "re:worked with all 3 stages of etl": "No, only with 1 or 2 stages"
+  "re:describe one feature you built recently and how you tested it": "Built a hybrid RAG search pipeline in FastAPI with Qdrant and Redis semantic caching, cutting LLM API costs by 35% and keeping p95 latency under 300ms; tested it with automated pytest unit/integration suites and Playwright end-to-end checks."
+  "re:where did you learn about\\b": "LinkedIn"
+  "re:financial expectations.*monthly gross|expected.*monthly.*salary": "58000"
+  "re:rate your proficiency in golang.*1 to 5": "1"
+  "re:^how many years of experience (?:do )?you have\\s*\\??$": "3"
+  "re:using any ai tool or agent in day to day work": "Yes"
+  "re:how many llm or agent features have you personally shipped": "3"
+  "re:how many ai feature areas have you owned end to end": "2"
+  "re:largest ai feature you shipped.*active users or requests": "500"
+  "re:how many ai security incidents or red-team findings": "0"
+  "re:significant hands-on ownership of model/ai solution development": "Yes"
+  "re:^do you have (?:[4-9]|1\\d)(?:\\s*(?:to|-)\\s*\\d+|\\+)?\\s*years of experience": "No"
+  "re:must have strong experience with ci/cd tools": "Yes"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1613,6 +1632,15 @@ experience:
     5g: 0
     aiml: 2
     software developer: 3
+    rf: 0
+    vector db: 2
+    vector database: 2
+    codex: 0
+    business rule engine: 0
+    ivr: 0
+    etl: 1
+    bedrock: 0
+    aws bedrock: 0
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and

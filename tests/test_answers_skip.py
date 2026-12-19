@@ -2296,6 +2296,32 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
             )).value,
             "3-4 years",
         )
+        # Run 945-949 (#1302-#1324) + LinkedIn blockers
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in RF?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Vector DB?", "text")).value, "2")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Codex?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Have you developed automation frameworks from scratch?", "text")).value, "Yes")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Which automation platform have you used most extensively?", "radio", ["n8n", "Make", "Zapier", "Power Automate", "Other"])).value, "Other")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Business Rule Engine?", "text")).value, "0")
+        self.assertIn("LangGraph", ai_eng.resolve(ScreeningQuestion("Have you experimented with AI agents, LangChain, LangGraph, CrewAI or similar agent frameworks?", "text")).value)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in IVR?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("What is your primary scripting language?", "text")).value, "Python")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How much experience do you have in ETL?", "radio", ["Not much", "6 months - 1 year", "1-2 years", "2-3 years", "3-5 years", "5+ years"])).value, "6 months - 1 year")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Have you worked with all 3 stages of ETL?", "radio", ["No, only with 1 or 2 stages", "Yes, with all 3"])).value, "No, only with 1 or 2 stages")
+        self.assertIn("RAG", ai_eng.resolve(ScreeningQuestion("Describe one feature you built recently and how you tested it.", "text")).value)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of work experience do you have with Bedrock?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Where did you learn about Miratech?*", "select", ["Select an option", "LinkedIn", "Naukri job portal"])).value, "LinkedIn")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("What are your financial expectations (monthly gross)?", "text")).value, "58000")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How would you rate your proficiency in Golang on a scale of 1 to 5?", "text")).value, "1")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience you have ?", "text")).value, "3")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Are you using any AI tool or agent in day to day work?", "radio", ["Yes", "No"])).value, "Yes")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many LLM or agent features have you personally shipped to real users (not demos or POCs)?", "text")).value, "3")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many AI feature areas have you owned end to end, from design through production monitoring?", "text")).value, "2")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("For the largest AI feature you shipped, roughly how many active users or requests per day did it serve?", "text")).value, "500")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many AI security incidents or red-team findings (jailbreaks, data leakage, tool misuse) have you investigated and fixed?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("In your recent AI/ML projects, have you had significant hands-on ownership of model/AI solution development, including data preparation/feature engineering, model selection or development, evaluation,", "radio", ["Yes", "No"])).value, "Yes")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Do you have 8 to 12 years of experience as a React Full Stack Developer using both React and Node?", "text")).value, "No")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Must have strong experience with CI/CD tools (Jenkins / GitHub Actions / GitLab CI)", "text")).value, "Yes")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

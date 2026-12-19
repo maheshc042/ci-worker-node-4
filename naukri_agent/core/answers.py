@@ -1438,6 +1438,8 @@ class AnswerEngine:
 
     def _resolve_agentic_coding(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
         """Resolves use of agentic coding tools (Claude Code, Cursor, Codex, etc.)."""
+        if re.search(r"\b(?:how\s+(?:many|much)\s+(?:years?|yrs?|months?)|number\s+of\s+(?:years?|months?))\b", text):
+            return None
         if re.search(r"\b(?:agentic\s*coding\s*tool|cursor|claude\s*code|codex|agents?\s+produce.*code)\b", text):
             return self._fit_to_options("Yes", question, "intent:agentic_coding", "intent-map")
         return None
