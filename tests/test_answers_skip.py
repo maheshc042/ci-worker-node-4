@@ -2322,6 +2322,12 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("In your recent AI/ML projects, have you had significant hands-on ownership of model/AI solution development, including data preparation/feature engineering, model selection or development, evaluation,", "radio", ["Yes", "No"])).value, "Yes")
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("Do you have 8 to 12 years of experience as a React Full Stack Developer using both React and Node?", "text")).value, "No")
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("Must have strong experience with CI/CD tools (Jenkins / GitHub Actions / GitLab CI)", "text")).value, "Yes")
+        # Run 951-952 (#1326-#1330)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Signal Processing?", "text")).value, "0")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Have you independently handled client calls, requirement gathering, technical discussions and product demonstrations?", "text")).value, "Yes")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("What is your level of experience with databases?", "radio", ["Advanced", "Intermediate", "Basic", "No experience"])).value, "Intermediate")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in  Quantum HPC integration?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Flask?", "text")).value, "1")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

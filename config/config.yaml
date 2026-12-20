@@ -1313,6 +1313,9 @@ answers:
   "re:significant hands-on ownership of model/ai solution development": "Yes"
   "re:^do you have (?:[4-9]|1\\d)(?:\\s*(?:to|-)\\s*\\d+|\\+)?\\s*years of experience": "No"
   "re:must have strong experience with ci/cd tools": "Yes"
+  # Run 951-952 / Questions #1327-#1328 trained 2026-12-20
+  "re:independently handled client calls.*requirement gathering": "Yes"
+  "re:level of experience with databases": "Intermediate"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1641,6 +1644,11 @@ experience:
     etl: 1
     bedrock: 0
     aws bedrock: 0
+    signal processing: 0
+    quantum hpc integration: 0
+    quantum hpc: 0
+    quantum: 0
+    flask: 1
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and
