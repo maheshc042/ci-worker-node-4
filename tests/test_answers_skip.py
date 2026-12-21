@@ -559,9 +559,15 @@ class TestRun758FilterFixes(unittest.TestCase):
         self.assertTrue(self._eval(fs_prof, "Forward Deployed Software Engineer", platform="naukri").passed)
         self.assertTrue(self._eval(insta_prof, "Senior Development Engineer in Test - 2", platform="instahyre").passed)
 
-        for blocked_fe in ("Frontend Engineer", "Front End Developer"):
-            blk = self._eval(fs_prof, blocked_fe, platform="naukri")
-            self.assertFalse(blk.passed, f"Intentional block violated for {blocked_fe!r}")
+        for fe_title in ("Frontend Engineer", "Front End Developer", "Web developers"):
+            ok = self._eval(fs_prof, fe_title, platform="naukri")
+            self.assertTrue(ok.passed, f"Expected {fe_title!r} allowed on Full Stack profile")
+            blk = self._eval(ai_prof, fe_title, platform="naukri")
+            self.assertFalse(blk.passed, f"Expected {fe_title!r} blocked on AI profile")
+        # Run 955: block Quantum / HPC titles (e.g. QpiAI) on both profiles
+        for q_title in ("Quantum HPC system software engineer", "HPC Systems Engineer"):
+            self.assertFalse(self._eval(fs_prof, q_title, platform="linkedin").passed)
+            self.assertFalse(self._eval(ai_prof, q_title, platform="linkedin").passed)
 
 
 class TestCutshortSweepFixes(unittest.IsolatedAsyncioTestCase):
@@ -2328,6 +2334,10 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("What is your level of experience with databases?", "radio", ["Advanced", "Intermediate", "Basic", "No experience"])).value, "Intermediate")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in  Quantum HPC integration?", "text")).value, "0")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Flask?", "text")).value, "1")
+        # Run 954-955 (#1332-#1334)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Have you worked on finance, accounting, or ERP-related automation projects?", "radio", ["Yes, extensively", "Yes, occasionally", "Limited exposure", "No"])).value, "No")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of work experience do you have with Application Architecture?", "text")).value, "1")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of work experience do you have with Data Architecture?", "text")).value, "0")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

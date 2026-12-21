@@ -5448,11 +5448,12 @@ class TestSpacedTitleVariants(unittest.TestCase):
         )
 
     def test_spaced_variants_pass_both_profiles(self):
-        # Pure frontend roles (Front End Developer, Frontend Engineer) are excluded
-        # to prevent wasting daily application quota on non-matching pure UI roles.
+        # Pure frontend roles (Front End Developer, Frontend Engineer) are allowed
+        # on Profile 0 (Full Stack / Web Developer) and remain blocked on Profile 1 (AI).
         fs_engine = FilterEngine(self.fs_profile.filters_for("recommended"))
         ai_engine = FilterEngine(self.ai_profile.filters_for("recommended"))
-        self.assertFalse(fs_engine.evaluate_card(self._job("Front End Developer")).passed)
+        self.assertTrue(fs_engine.evaluate_card(self._job("Front End Developer")).passed)
+        self.assertTrue(fs_engine.evaluate_card(self._job("Web developers")).passed)
         self.assertFalse(ai_engine.evaluate_card(self._job("Front End Developer")).passed)
         # Compound roles with frontend still pass FS:
         self.assertTrue(fs_engine.evaluate_card(self._job("Full Stack Developer (Frontend/Backend)")).passed)
