@@ -387,6 +387,9 @@ def login(
                                 and "redirect_url=" not in (pg.url or "").lower()
                                 for pg in ctx.pages
                             )
+                        elif plat == "linkedin":
+                            li_cookies = [c for c in cookies if "linkedin.com" in (c.get("domain") or "")]
+                            ok = any(c.get("name") == "li_at" and c.get("value") for c in li_cookies)
                         else:
                             from .platforms.wellfound import WellfoundPlatform
                             check_page = next((pg for pg in ctx.pages if "wellfound.com" in (pg.url or "").lower()), None)
@@ -399,6 +402,21 @@ def login(
                         if not ok:
                             console.print(f"[yellow]{plat.title()} login is not confirmed yet. Finish logging in inside Chrome and press ENTER again.[/yellow]")
                             continue
+                        if plat == "linkedin":
+                            from .browser.manager import linkedin_session_key
+                            await repo.save_session(
+                                linkedin_session_key(target.session_key),
+                                {"cookies": li_cookies, "origins": []},
+                            )
+                            await repo.resume_platform(target.key, plat)
+                            try:
+                                existing_state = await repo.load_session(target.session_key)
+                                merged = merge_storage_states(existing_state, state)
+                                await repo.save_session(target.session_key, merged)
+                            except Exception as exc:
+                                console.print(f"[yellow]⚠ Saved dedicated LinkedIn session, skipped slow primary-session merge: {type(exc).__name__}[/yellow]")
+                            console.print("[green]✓ LinkedIn session captured from native Chrome, saved to Postgres, and resumed![/green]")
+                            return True
                         existing_state = await repo.load_session(target.session_key)
                         merged = merge_storage_states(existing_state, state)
                         await repo.save_session(target.session_key, merged)
@@ -422,6 +440,9 @@ def login(
                 elif p == "wellfound":
                     if await _native_chrome_login("wellfound", "https://wellfound.com/login"):
                         native_handled.append("wellfound")
+                elif p == "linkedin":
+                    if await _native_chrome_login("linkedin", "https://www.linkedin.com/login"):
+                        native_handled.append("linkedin")
             remaining_platforms = [p for p in remaining_platforms if p not in native_handled]
 
         if not remaining_platforms:

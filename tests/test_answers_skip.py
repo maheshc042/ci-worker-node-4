@@ -564,10 +564,13 @@ class TestRun758FilterFixes(unittest.TestCase):
             self.assertTrue(ok.passed, f"Expected {fe_title!r} allowed on Full Stack profile")
             blk = self._eval(ai_prof, fe_title, platform="naukri")
             self.assertFalse(blk.passed, f"Expected {fe_title!r} blocked on AI profile")
-        # Run 955: block Quantum / HPC titles (e.g. QpiAI) on both profiles
-        for q_title in ("Quantum HPC system software engineer", "HPC Systems Engineer"):
+        # Run 955/965: block Quantum / HPC / PySpark titles on both profiles
+        for q_title in ("Quantum HPC system software engineer", "HPC Systems Engineer", "Data Engineer | AWS, Python, Pyspark | 1-3 Yrs"):
             self.assertFalse(self._eval(fs_prof, q_title, platform="linkedin").passed)
             self.assertFalse(self._eval(ai_prof, q_title, platform="linkedin").passed)
+        for unified in (self.cfg.get_unified_cutshort_profile(), self.cfg.get_unified_wellfound_profile()):
+            self.assertFalse(self._eval(unified, "Quantum HPC system software engineer", platform="cutshort").passed)
+            self.assertFalse(self._eval(unified, "Data Engineer | AWS, Python, Pyspark", platform="wellfound").passed)
 
 
 class TestCutshortSweepFixes(unittest.IsolatedAsyncioTestCase):
@@ -2338,6 +2341,18 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("Have you worked on finance, accounting, or ERP-related automation projects?", "radio", ["Yes, extensively", "Yes, occasionally", "Limited exposure", "No"])).value, "No")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of work experience do you have with Application Architecture?", "text")).value, "1")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of work experience do you have with Data Architecture?", "text")).value, "0")
+        # Run 965 (#1342)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in GeoPandas?", "text")).value, "0")
+        # Run 962/964 (#1337-#1341)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Available Date of Joining", "text")).value, "Immediate")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Elixir?", "text")).value, "0")
+        self.assertIn("WorkBridge", ai_eng.resolve(ScreeningQuestion("Describe the best AI system you shipped: the problem, your own part, the tech used and a link. (5 6 lines)", "text")).value)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have in Amazon Sqs?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Dax?", "text")).value, "0")
+        # Run 972/973 (#1343, #1347, #1348)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("Please mention if you have offer, if any.", "text")).value, "No")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Apache?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Multithreading?", "text")).value, "0")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

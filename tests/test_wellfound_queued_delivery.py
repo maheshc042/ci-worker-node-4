@@ -90,6 +90,23 @@ class TestWellfoundQueuedDelivery(unittest.IsolatedAsyncioTestCase):
         platform._read_description.assert_not_awaited()
         platform.page.click.assert_not_called()
 
+    async def test_undo_detaching_during_inner_text_returns_unknown_not_crash(self):
+        platform = self.platform()
+        detail = MagicMock()
+        undo = MagicMock(inner_text=AsyncMock(side_effect=TimeoutError("detached")))
+        with patch.object(wellfound, 'first_visible', new=AsyncMock(side_effect=[detail, undo])):
+            self.assertEqual(await platform._application_state(job()), ('unknown', None))
+        undo.inner_text.assert_awaited_once_with(timeout=2500)
+
+    async def test_verify_application_retries_transient_goto_timeout(self):
+        platform = self.platform()
+        platform.page.goto = AsyncMock(side_effect=[TimeoutError("nav timeout"), None])
+        platform._application_state = AsyncMock(return_value=('applied', None))
+        with patch.object(wellfound.asyncio, 'sleep', new=AsyncMock()) as sleep:
+            self.assertEqual(await platform._verify_application(job()), 'applied')
+        self.assertEqual(platform.page.goto.await_count, 2)
+        sleep.assert_awaited_once_with(2)
+
 
 class TestWellfoundMandatoryTraining(unittest.TestCase):
     def test_small_absolute_rupee_range_needs_pay_period(self):

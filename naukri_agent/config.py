@@ -1158,6 +1158,7 @@ class AgentConfig(_Model):
             "mlops", "mlops engineer", "rpa", "automation anywhere", "uipath", "ui path", "blue prism", "blueprism", "power automate", "flexcube",
             "scala", "sugar crm", "sugarcrm",
             "ux designer", "ui designer", "product designer", "graphic designer",
+            "quantum", "hpc", "pyspark",
         }
 
         c_skills = [
@@ -1288,6 +1289,7 @@ class AgentConfig(_Model):
             "mlops", "mlops engineer", "rpa", "automation anywhere", "uipath", "ui path", "blue prism", "blueprism", "power automate", "flexcube",
             "scala", "sugar crm", "sugarcrm",
             "ux designer", "ui designer", "product designer", "graphic designer",
+            "quantum", "hpc", "pyspark",
         }
 
         c_skills = [
@@ -1443,6 +1445,7 @@ class AgentConfig(_Model):
                     "android", "ios", "flutter", "swift", "kotlin",
                     "scala", "sugar crm", "sugarcrm",
                     "ux designer", "ui designer", "product designer", "graphic designer",
+                    "quantum", "hpc", "pyspark",
                 ],
                 description_must_exclude_any=[
                     "bpo", "commission only", "unpaid", "registration fee", "security deposit",
@@ -1534,6 +1537,7 @@ class AgentConfig(_Model):
             "mlops", "mlops engineer", "rpa", "automation anywhere", "uipath", "ui path", "blue prism", "blueprism", "power automate", "flexcube",
             "scala", "sugar crm", "sugarcrm",
             "ux designer", "ui designer", "product designer", "graphic designer",
+            "quantum", "hpc", "pyspark",
         }
 
         c_skills = [

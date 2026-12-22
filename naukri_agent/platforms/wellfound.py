@@ -877,7 +877,12 @@ class WellfoundPlatform(BaseJobPlatform):
             return "unknown", None
         undo = await first_visible(detail, [_UNDO_APPLICATION], timeout_ms=2500)
         if undo is not None:
-            match = _UNDO_COUNTDOWN.fullmatch(" ".join((await undo.inner_text()).split()))
+            try:
+                undo_text = await undo.inner_text(timeout=2500)
+            except Exception:
+                # Undo button can unmount mid-read right as the queued send settles into Applied.
+                return "unknown", None
+            match = _UNDO_COUNTDOWN.fullmatch(" ".join(undo_text.split()))
             # Persisted Undo is a queued send, never a final receipt.
             remaining = int(match[1]) * 60 + int(match[2]) if match else None
             return "pending", remaining
@@ -901,9 +906,18 @@ class WellfoundPlatform(BaseJobPlatform):
         loop = asyncio.get_running_loop()
         deadline = loop.time() + 330
         unknown_rechecks = iter((2, 5))
+        goto_retries = 2
         pending_seen = False
         while True:
-            await self.page.goto(job.url, wait_until="domcontentloaded", timeout=25000)
+            try:
+                await self.page.goto(job.url, wait_until="domcontentloaded", timeout=25000)
+            except Exception as exc:
+                if goto_retries > 0 and loop.time() + 2 < deadline:
+                    goto_retries -= 1
+                    log.warning("wellfound.apply.verify_goto_retry", job_id=job.job_id, error=str(exc)[:120])
+                    await asyncio.sleep(2)
+                    continue
+                raise
             state, remaining = await self._application_state(job)
             if state == "unknown" and wait_pending and not pending_seen and _wellfound_job_page(self.page.url, job.job_id):
                 delay = next(unknown_rechecks, None)
