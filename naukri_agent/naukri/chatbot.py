@@ -276,7 +276,18 @@ class ChatbotHandler:
             # contenteditable: clear any prefill, then type so React re-renders.
             await self.page.keyboard.press("Control+A")
             await self.page.keyboard.press("Delete")
-            await field.press_sequentially(val_to_type, delay=45)
+            if len(val_to_type) > 80:
+                # Long free-text answers exceed press_sequentially's 10s default timeout.
+                try:
+                    await self.page.keyboard.insert_text(val_to_type)
+                except Exception:
+                    await field.press_sequentially(
+                        val_to_type,
+                        delay=5,
+                        timeout=max(15_000, len(val_to_type) * 30 + 5_000),
+                    )
+            else:
+                await field.press_sequentially(val_to_type, delay=45)
             await human_pause(200, 500)
             # Verify value was retained (contenteditable or input occasionally drops initial keystrokes).
             try:

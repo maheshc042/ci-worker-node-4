@@ -1737,6 +1737,11 @@ class AnswerEngine:
             phrase = _normalise(skill)
             if not phrase:
                 continue
+            if phrase in {"api", "apis", "azure"} and re.search(
+                r"\b(?:api\s+gateways?|api\s+management|apigee|kong|apim|layer\s*7)\b",
+                text,
+            ):
+                continue
             if _contains_word(frag, phrase) or _contains_word(text, phrase):
                 try:
                     skill_years = float(years)

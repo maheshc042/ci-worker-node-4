@@ -2353,6 +2353,13 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(ai_eng.resolve(ScreeningQuestion("Please mention if you have offer, if any.", "text")).value, "No")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Apache?", "text")).value, "0")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Multithreading?", "text")).value, "0")
+        # Run 974/980 (#1351, #1354, #1355, #1357, #1358 + Sigmoid API Gateway false positive)
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How Much Experience in RestApi?", "text")).value, "3")
+        self.assertEqual(ai_eng.resolve(ScreeningQuestion("How many years of experience do you have to automate planning fiber telecom solutions?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Test Management?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Phoenix Framework?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Socket Programming?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("2. Do you have hands-on experience with Broadcom Layer 7 API Gateway or similar API gateways such as Apigee, Kong or Azure API Management (APIM)?", "radio", ["Yes", "No"])).value, "No")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

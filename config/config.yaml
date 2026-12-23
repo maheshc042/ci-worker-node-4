@@ -1323,6 +1323,8 @@ answers:
   "re:describe the best ai system you shipped": "In WorkBridge, I built a production RAG and agentic collaboration platform to solve slow, costly document Q&A across large knowledge bases. I owned the backend AI architecture, implementing hybrid dense + BM25 retrieval over Qdrant with exact-match and Redis semantic caching, async token-bucket rate limiting, and LangGraph orchestration on FastAPI/Python. This cut recurring LLM inference spend by 35% and kept p95 retrieval under 300 ms across 10,000+ chunks. Code and projects: https://github.com/maheshchichkoti"
   # Run 972/973 / Questions #1343, #1347, #1348 trained 2026-12-22
   "re:if you have (?:any |an )?offer|have offer,? if any": "No"
+  # Run 974/980 / Questions #1351-#1358 trained 2026-12-23
+  "re:automate planning fiber telecom": "0"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1665,6 +1667,18 @@ experience:
     sqs: 0
     apache: 0
     multithreading: 0
+    restapi: 3
+    test management: 0
+    phoenix framework: 0
+    socket programming: 0
+    apigee: 0
+    kong: 0
+    apim: 0
+    broadcom layer 7: 0
+    azure api management: 0
+    api gateway: 0
+    fiber telecom: 0
+    automate planning fiber telecom solutions: 0
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and
