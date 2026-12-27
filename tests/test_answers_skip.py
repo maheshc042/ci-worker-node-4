@@ -2378,6 +2378,11 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in RDBMS?", "text")).value, "3")
         # Run 1003 (#1365)
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you written Python/Go scripts to call REST APIs, handle OAuth/API keys/tokens, and parse JSON responses?", "radio", ["Yes", "No"])).value, "Yes")
+        # Run 1014 (#1366-#1367)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Availability for the Virtaul Interview?", "radio", ["Yes", "No", "Skip this question"])).value, "Yes")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in mulesoft?", "text")).value, "0")
+        # Run 1016 (#1368)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Capital Market?", "text")).value, "0")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

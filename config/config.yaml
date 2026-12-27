@@ -1329,6 +1329,8 @@ answers:
   "re:hands-on level with infrastructure as code": "I am currently learning / only have theoretical knowledge"
   # Run 1003 / Question #1365 trained 2026-12-26
   "re:written python(?:/go)? scripts to call rest apis": "Yes"
+  # Run 1014 / Questions #1366-#1367 trained 2026-12-27
+  "re:availability for (?:the )?(?:virtual|virtaul) interview": "Yes"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1686,6 +1688,8 @@ experience:
     oops programming: 3
     electrical drawings: 0
     rdbms: 3
+    mulesoft: 0
+    capital market: 0
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and
