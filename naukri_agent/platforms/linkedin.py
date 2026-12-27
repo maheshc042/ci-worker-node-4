@@ -1193,6 +1193,10 @@ class LinkedInPlatform(BaseJobPlatform):
                 if page_idx == 0:
                     try:
                         await self.page.goto(base_search_url, wait_until="commit", timeout=25000)
+                        try:
+                            await self.page.wait_for_load_state("domcontentloaded", timeout=10000)
+                        except Exception:
+                            pass
                         await human_pause(2000, 3500)
                     except Exception:
                         try:
@@ -1202,7 +1206,12 @@ class LinkedInPlatform(BaseJobPlatform):
                             log.warning("linkedin.fetch.goto_error", pass_name=pass_name, page=1, error=str(exc))
                             break
 
-                    if not await linkedin_signed_in(self.page):
+                    signed_in = await linkedin_signed_in(self.page, timeout_ms=10000)
+                    if not signed_in and not _linkedin_auth_wall(self.page.url):
+                        # Slow SPA hydration on /jobs/search/ can delay nav markers past the initial check.
+                        await human_pause(2000, 3000)
+                        signed_in = await linkedin_signed_in(self.page, timeout_ms=6000)
+                    if not signed_in:
                         log.warning("linkedin.fetch.signed_out_or_challenged", pass_name=pass_name, url=self.page.url)
                         raise PlatformWalledError("linkedin authentication was lost before job search")
 
