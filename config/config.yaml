@@ -1325,6 +1325,10 @@ answers:
   "re:if you have (?:any |an )?offer|have offer,? if any": "No"
   # Run 974/980 / Questions #1351-#1358 trained 2026-12-23
   "re:automate planning fiber telecom": "0"
+  # Run 993/1000 / Questions #1359-#1362 trained 2026-12-25
+  "re:hands-on level with infrastructure as code": "I am currently learning / only have theoretical knowledge"
+  # Run 1003 / Question #1365 trained 2026-12-26
+  "re:written python(?:/go)? scripts to call rest apis": "Yes"
 
 # ---------------------------------------------------------------------------
 # Skill -> years map. This answers the open-ended "how many years of X?" family
@@ -1679,6 +1683,9 @@ experience:
     api gateway: 0
     fiber telecom: 0
     automate planning fiber telecom solutions: 0
+    oops programming: 3
+    electrical drawings: 0
+    rdbms: 3
 
   # --- Hybrid unclaimed-skill policy (user-approved) ------------------------
   # When a screening question names a skill that is NOT in `skills` above and

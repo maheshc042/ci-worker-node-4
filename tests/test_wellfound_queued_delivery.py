@@ -107,6 +107,25 @@ class TestWellfoundQueuedDelivery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(platform.page.goto.await_count, 2)
         sleep.assert_awaited_once_with(2)
 
+    async def test_dismiss_profile_staleness_modal_clicks_close_only(self):
+        platform = self.platform()
+        modal = MagicMock(count=AsyncMock(return_value=1), is_visible=AsyncMock(return_value=True))
+        platform.page.locator = MagicMock(return_value=MagicMock(first=modal))
+        close_btn = MagicMock(click=AsyncMock())
+        with (patch.object(wellfound, 'first_visible', new=AsyncMock(return_value=close_btn)),
+              patch.object(wellfound, 'human_pause', new=AsyncMock())):
+            self.assertTrue(await platform._dismiss_profile_staleness_modal())
+        close_btn.click.assert_awaited_once()
+        platform.page.keyboard.press.assert_not_called()
+
+    async def test_dismiss_profile_staleness_modal_noop_when_absent(self):
+        platform = self.platform()
+        modal = MagicMock(count=AsyncMock(return_value=0), is_visible=AsyncMock(return_value=False))
+        platform.page.locator = MagicMock(return_value=MagicMock(first=modal))
+        with patch.object(wellfound, 'first_visible', new=AsyncMock()) as find:
+            self.assertFalse(await platform._dismiss_profile_staleness_modal())
+        find.assert_not_awaited()
+
 
 class TestWellfoundMandatoryTraining(unittest.TestCase):
     def test_small_absolute_rupee_range_needs_pay_period(self):

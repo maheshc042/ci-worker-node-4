@@ -868,6 +868,41 @@ class WellfoundPlatform(BaseJobPlatform):
 
         return True
 
+    async def _dismiss_profile_staleness_modal(self) -> bool:
+        """Close Wellfound's ProfileStalenessModal overlay so it cannot block Apply clicks.
+
+        Only clicks the close (X) button — never clicks 'Complete' or edits profile data.
+        """
+        modal = self.page.locator("[data-test='ProfileStalenessModal']").first
+        try:
+            if await modal.count() == 0 or not await modal.is_visible():
+                return False
+        except Exception:
+            return False
+        close_btn = await first_visible(
+            self.page,
+            [
+                "div.ReactModal__Content:has([data-test='ProfileStalenessModal']) button[data-test='closeButton']",
+                "button[data-test='closeButton']",
+            ],
+            timeout_ms=1500,
+        )
+        if close_btn is not None:
+            try:
+                await close_btn.click(timeout=2000)
+                await human_pause(300, 600)
+                log.info("wellfound.apply.profile_staleness_modal_dismissed")
+                return True
+            except Exception:
+                pass
+        try:
+            await self.page.keyboard.press("Escape")
+            await human_pause(300, 600)
+            log.info("wellfound.apply.profile_staleness_modal_escaped")
+            return True
+        except Exception:
+            return False
+
     async def _application_state(self, job: Job) -> tuple[str, int | None]:
         """Read the target listing's controls, excluding navigation/related jobs."""
         if not _wellfound_job_page(self.page.url, job.job_id):
@@ -1072,6 +1107,7 @@ class WellfoundPlatform(BaseJobPlatform):
         except Exception:
             pass
 
+        await self._dismiss_profile_staleness_modal()
         await apply_btn.click()
         await human_pause(1000, 2000)
 

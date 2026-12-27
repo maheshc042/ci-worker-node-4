@@ -2360,6 +2360,24 @@ class TestRun920_922ReviewsAndFixes(unittest.TestCase):
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Phoenix Framework?", "text")).value, "0")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Socket Programming?", "text")).value, "0")
         self.assertEqual(fs_eng.resolve(ScreeningQuestion("2. Do you have hands-on experience with Broadcom Layer 7 API Gateway or similar API gateways such as Apigee, Kong or Azure API Management (APIM)?", "radio", ["Yes", "No"])).value, "No")
+        # Run 993/1000 (#1359-#1362)
+        self.assertEqual(
+            fs_eng.resolve(ScreeningQuestion(
+                "What is your hands-on level with Infrastructure as Code (Terraform or AWS CloudFormation)?",
+                "radio",
+                [
+                    "I am currently learning / only have theoretical knowledge",
+                    "I have run existing Terraform scripts created by others",
+                    "Written and deployed Terraform / CloudFormation from scratch in production or sandboxes",
+                ],
+            )).value,
+            "I am currently learning / only have theoretical knowledge",
+        )
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Oops Programming?", "text")).value, "3")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in Electrical Drawings?", "text")).value, "0")
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("How many years of experience do you have in RDBMS?", "text")).value, "3")
+        # Run 1003 (#1365)
+        self.assertEqual(fs_eng.resolve(ScreeningQuestion("Have you written Python/Go scripts to call REST APIs, handle OAuth/API keys/tokens, and parse JSON responses?", "radio", ["Yes", "No"])).value, "Yes")
 
 
 class TestCutshortPreselectedRow(unittest.IsolatedAsyncioTestCase):

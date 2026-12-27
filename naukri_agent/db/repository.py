@@ -1631,6 +1631,17 @@ class Repository:
 
     async def save_session(self, key: str, state: dict[str, Any], ttl_hours: int = 240) -> None:
         cipher = self._require_session_cipher()
+        # Keep all cookies, but only retain localStorage origins for supported job
+        # platforms so third-party ATS/career sites cannot bloat the session row.
+        if isinstance(state.get("origins"), list) and state["origins"]:
+            keep = ("naukri.com", "cutshort.io", "wellfound.com", "instahyre.com", "linkedin.com", "hiring.cafe", "google.com")
+            state = {
+                **state,
+                "origins": [
+                    o for o in state["origins"]
+                    if isinstance(o, dict) and any(k in (o.get("origin") or "").lower() for k in keep)
+                ],
+            }
         await self.pool.execute(
             """
             INSERT INTO browser_sessions
