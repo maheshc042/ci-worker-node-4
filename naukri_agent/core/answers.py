@@ -445,6 +445,53 @@ class AnswerEngine:
         self.hits: dict[tuple[str, str], int] = {}
         self.fuzzy_threshold: float = 0.80
 
+    _LOCAL_WORK_AUTH_RE = re.compile(
+        r"\b(?:india|bangalore|bengaluru|hyderabad|pune|mumbai|delhi|ncr|noida|gurgaon|gurugram|"
+        r"chennai|kolkata|this\s+country|the\s+country|country\s+where\s+you\s+are\s+applying|"
+        r"job\s+location|location\s+of\s+application|applied\s+location)\b",
+    )
+
+    @classmethod
+    def _is_unverified_foreign_work_auth(cls, text: str) -> bool:
+        """True when a work-auth/sponsorship question names a country/region not verified as India."""
+        if cls._LOCAL_WORK_AUTH_RE.search(text):
+            return False
+        if re.search(
+            r"\b(?:work|sponsorship|employment|live|authorized|authorization|eligible)\s+in\s+(?:the\s+)?[a-z][a-z\s]{1,30}?(?:\?|$|,|\.)",
+            text,
+        ):
+            return True
+        if re.search(
+            r"\b(?:authorized|authorization|eligible)\s+(?:to\s+work\s+)?for\s+(?:the\s+)?(?!employment\b|work\b|visa\b|this\b|the\b|a\b|an\b|any\b|position\b|role\b|job\b)[a-z][a-z\s]{1,30}?(?:\?|$|,|\.)",
+            text,
+        ):
+            return True
+        if re.search(
+            r"\b(?:require|need)\s+(?:a\s+|an\s+|any\s+)?(?!visa\b|work\b|employment\b|legal\b|employer\b|company\b|future\b|now\b|to\b)([a-z]{2,})\s+(?:visa\s+)?sponsorship\b",
+            text,
+        ):
+            return True
+        return False
+
+    @staticmethod
+    def _is_prior_form_submission_question(text: str) -> bool:
+        """True when a form prompt asks whether the candidate ALREADY submitted/completed it."""
+        if not re.search(
+            r"\b(?:google\s*form|(?:form|url|link)\s+mentioned\s+in\s+(?:the\s+)?jd)\b",
+            text,
+        ):
+            return False
+        return bool(
+            re.search(
+                r"\b(?:have\s+you\s+(?:already\s+)?(?:submitted|completed|filled|sent|finished)|"
+                r"has\s+(?:the\s+)?(?:google\s*)?form\s+been\s+(?:submitted|completed|filled)|"
+                r"did\s+you\s+(?:already\s+)?(?:submit|complete|fill|send|finish)|"
+                r"confirm\s+that\s+you\s+(?:have\s+)?(?:already\s+)?(?:submitted|completed|filled)|"
+                r"already\s+(?:submitted|completed|filled|sent|finished))\b",
+                text,
+            )
+        )
+
     def resolve(self, question: ScreeningQuestion, *, job_id: str = "") -> ResolvedAnswer | None:
         text = _normalise(question.text)
         if not text:
@@ -504,6 +551,27 @@ class AnswerEngine:
             r"|\bexperience\b.*\bnode\.js and its frameworks\b",
             text,
         ))
+        # Stage 0.5: Mandatory numeric tenure comparison BEFORE generic KB matching
+        # so questions like "at least 5 years of experience with Python?" compare
+        # against actual configured years instead of hitting a generic "python" KB entry.
+        tenure_cmp = self._resolve_tenure_comparison(text, question)
+        if tenure_cmp is not None:
+            return tenure_cmp
+
+        # Stage 0.6: Country-aware work-auth / sponsorship gate (allowlist approach).
+        if re.search(
+            r"\b(?:(?:legally\s+)?authorized\s+to\s+work|legal\s+right\s+to\s+work|"
+            r"work\s+authorization|eligible\s+to\s+work\s+(?:in|for)|"
+            r"(?:require|need)\s+(?:.*?\b)?sponsorship|visa\s+sponsorship)\b",
+            text,
+        ) and self._is_unverified_foreign_work_auth(text):
+            return None
+
+        # Stage 0.7: Never claim an external form was ALREADY submitted — even if the
+        # same prompt also mentions "Only submissions via the Google Form will be reviewed".
+        if self._is_prior_form_submission_question(text):
+            return None
+
         # Stage 1: User Configuration & KB! User config beats generic fallbacks.
         entry = self._best_entry(text, exact_only=exact_only)
         if entry is not None:
@@ -1331,7 +1399,9 @@ class AnswerEngine:
         return self._fit_to_options(str(word.count(letter)), question, "intent:attention_check", "intent-map")
 
     def _resolve_authorized_to_work(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
-        """Resolves legal work authorization in the application country (candidate is Indian citizen)."""
+        """Resolves legal work authorization only for India (or unspecified local postings)."""
+        if self._is_unverified_foreign_work_auth(text):
+            return None
         if re.search(
             r"\brequire\s+(?:.*?\b)?sponsorship\b|"
             r"\bneed\s+(?:.*?\b)?sponsorship\b|"
@@ -1520,7 +1590,10 @@ class AnswerEngine:
         return None
 
     def _resolve_external_form_acknowledgement(self, text: str, question: ScreeningQuestion) -> ResolvedAnswer | None:
-        """Affirm radio acknowledgements asking candidates to also submit an external JD Google/application form."""
+        """Affirm radio acknowledgements asking candidates to also submit an external JD Google/application form.
+
+        Never claim a form has ALREADY been submitted/completed without verified proof.
+        """
         has_yes_no = question.options and (
             any(self._polarity(_normalise(o)) is True for o in question.options)
             and any(self._polarity(_normalise(o)) is False for o in question.options)
@@ -1528,6 +1601,8 @@ class AnswerEngine:
         if not (has_yes_no or question.kind == "radio"):
             return None
         if re.search(r"\b(?:test\s*score|percentile|assessment\s*link|enter\s+the\s+url|paste)\b", text):
+            return None
+        if self._is_prior_form_submission_question(text):
             return None
         if re.search(
             r"\b(?:google\s*form|only\s+submissions\s+via|submit\s+both|"
@@ -1806,15 +1881,20 @@ class AnswerEngine:
         """Compare the requested threshold with total or named-skill tenure."""
         if re.search(r"\bhow\s+(?:many|much)\b", text):
             return None
+        if re.search(r"\b\d+(?:\.\d+)?\s*(?:to|-|–)\s*\d+(?:\.\d+)?\s*(?:years?|yrs?|months?|exp)\b", text):
+            return None
         m = re.search(
             r"\b(?:(more\s+than|over|above|greater\s+than|at\s+least|minimum(?:\s+of)?|atleast)\s+"
-            r"(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*\+)\s*(years?|yrs?|months?|exp)\b",
+            r"(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:\+|\s+or\s+more)?)\s*(years?|yrs?|months?|exp)(?:\s+or\s+more)?\b",
             text,
         )
         if m:
             operator, amount, plus_amount, unit = m.groups()
-            threshold = float(amount or plus_amount)
-        else:
+            if not operator and not plus_amount and not re.search(r"\+|\bor\s+more\b", m.group(0)):
+                m = None
+            else:
+                threshold = float(amount or plus_amount)
+        if m is None:
             m = re.search(
                 r"\b(?:do you have|have you got)\s+(\d+(?:\.\d+)?)\s*(years?|yrs?|months?)\s+of\s+(?:experience|exp)\b",
                 text,

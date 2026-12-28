@@ -33,10 +33,10 @@ class TestJdExperienceExtractorHardening(unittest.TestCase):
         )
 
     def test_recruiter_typo_handling(self):
-        """Recruiter typo '24 years of experience' for junior QA role must be mapped to (2.0, 4.0)."""
+        """Two-digit tenures must NOT be auto-split into single digits (e.g. 12 -> 1-2, 24 -> 2-4)."""
         self.assertEqual(
             extract_jd_experience("Looking for QA Engineer with 24 years of experience in automation"),
-            (2.0, 4.0),
+            (24.0, 24.0),
         )
 
     def test_valid_experience_bands(self):

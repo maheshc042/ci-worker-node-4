@@ -1974,7 +1974,7 @@ class TestVerifyPostSubmit(unittest.IsolatedAsyncioTestCase):
         page.url = "https://www.naukri.com/job-listings-1"
         engine = self._engine(page)
         with patch.object(apply_mod, "first_visible", new=AsyncMock(return_value=object())):
-            self.assertEqual(await engine._verify_post_submit(self._job()), "applied")
+            self.assertEqual(await engine._verify_post_submit(self._job()), "already_applied")
 
     async def test_empty_page_stays_unknown(self):
         from unittest.mock import AsyncMock, patch

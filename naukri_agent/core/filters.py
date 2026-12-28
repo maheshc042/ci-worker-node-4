@@ -466,6 +466,39 @@ class FilterEngine:
                         False, SkipReason.FILTER_TITLE, f"title contains blocked term '{hit}'"
                     )
 
+        # 1.1 Dedicated AI Role Separation Gate (Full Stack profile must NOT absorb
+        # pure LLM/RAG/AI application roles, while genuine Full Stack AI hybrids and
+        # SQL/database roles remain permitted).
+        _is_fs_profile = (
+            any("full stack" in t for t in rules.title_must_include_any)
+            and any(t in rules.title_must_exclude_any for t in ("genai engineer", "llm engineer"))
+        )
+        if _is_fs_profile and not _contains_any(title, ["full stack", "fullstack", "full-stack", "mern", "mean"]):
+            _ded_ai_hit = _contains_any(
+                title,
+                [
+                    "llm",
+                    "llms",
+                    "large language model",
+                    "rag",
+                    "genai",
+                    "generative ai",
+                    "agentic ai",
+                    "llmops",
+                    "llm ops",
+                    "ai application",
+                    "ai applications",
+                    "ai software engineer",
+                    "ai software developer",
+                ],
+            )
+            if _ded_ai_hit:
+                return FilterDecision(
+                    False,
+                    SkipReason.FILTER_TITLE,
+                    f"title contains dedicated AI specialization '{_ded_ai_hit}'",
+                )
+
         # 1.1 Disjoint Specialization Reality Gate
         # Candidate is a Full-Stack / Software / AI Engineer (FastAPI, Python, React, TypeScript).
         # Candidate has 0 commercial experience in pure Data Engineering (ETL pipelines, Snowflake, Spark)

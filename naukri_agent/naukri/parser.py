@@ -65,7 +65,17 @@ def parse_experience(text: str) -> tuple[float | None, float | None]:
 _EXP_CONTEXT_RE = re.compile(r"experien\w*|\bexp\b|\byrs?\b|\byears?\b", re.IGNORECASE)
 
 _FRAMEWORK_MASK_RE = re.compile(
-    r"\b(?:react(?:\.js)?|angular|vue(?:\.js)?|node(?:\.js)?|python|java|jdk|dotnet|\.net|windows|ubuntu|ios|android|es|ecmascript)\s*(?:v(?:ersion)?)?\s*\d+(?:\.\d+)?(?:\+|\s*/\s*\d+)?\b",
+    r"\b(?:react(?:\.js)?|angular|vue(?:\.js)?|node(?:\.js)?|python|java|jdk|dotnet|\.net|windows|ubuntu|ios|android|es|ecmascript)\s*(?:v(?:ersion)?)?\s*\d+(?:\.\d+)?(?:\+|\s*/\s*\d+)?(?![\s.+/\-–\d]*(?:to\s*\d+\s*)?(?:years?|yrs?|yoe)\b)\b",
+    re.IGNORECASE,
+)
+
+_OPTIONAL_EXP_LINE_RE = re.compile(
+    r"\b(?:preferred|nice\s+to\s+have|good\s+to\s+have|plus|bonus|optional|desirable)\b",
+    re.IGNORECASE,
+)
+
+_MANDATORY_EXP_LINE_RE = re.compile(
+    r"\b(?:mandatory|required|must\s+have|minimum|at\s+least)\b",
     re.IGNORECASE,
 )
 
@@ -96,70 +106,76 @@ _EXP_SINGLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_TYPO_CONCAT_RE = re.compile(
-    r"\b([0-9])([0-9])\s*(?:years?|yrs?)\s*(?:of)?\s*(?:experience|exp)\b",
-    re.IGNORECASE,
-)
-
-
 def extract_jd_experience(text: str) -> tuple[float | None, float | None]:
     """Strongest experience requirement stated in a full JD (pure).
 
-    Scans requirement-context lines and returns the FIRST min-max band found.
+    Scans ALL requirement-context lines and returns the strongest (highest
+    minimum) experience requirement found so a secondary bullet like
+    'Mandatory: 5 years of experience' is never shadowed by an earlier
+    '2 years experience with React' line.
     (None, None) when nothing found — caller keeps card numbers.
     Framework version numbers (Angular 18+, React 18/19, Node 20) and shift
-    markers (24/7) are masked to prevent spurious multi-decade tenure extraction.
+    markers (24/7) are masked without erasing tenure expressions such as
+    'Python 5+ years'. Legitimate two-digit tenures (12, 13, 15 years) are
+    never split into single digits.
     """
     if not text:
         return None, None
+    all_matches: list[tuple[float, float | None]] = []
     for line in text.splitlines():
         line = line.strip()
         if not line or _EXP_CONTEXT_RE.search(line) is None:
             continue
-        cleaned = _FRAMEWORK_MASK_RE.sub(" ", line)
-        cleaned = _SHIFT_MASK_RE.sub(" ", cleaned)
+        # Evaluate each clause independently so mixed lines like
+        # "Minimum 2 years experience required, 5 years preferred." or
+        # "Experience: 5+ years in Python, React preferred." drop ONLY the
+        # preferred/optional clause rather than the whole line or keeping it.
+        for clause in re.split(r"[,;]|\.\s+", line):
+            clause = clause.strip()
+            if not clause or _EXP_CONTEXT_RE.search(clause) is None:
+                continue
+            if _OPTIONAL_EXP_LINE_RE.search(clause) and not _MANDATORY_EXP_LINE_RE.search(clause):
+                continue
+            cleaned = _FRAMEWORK_MASK_RE.sub(" ", clause)
+            cleaned = _SHIFT_MASK_RE.sub(" ", cleaned)
 
-        # Check for recruiter typo: "24 years experience" -> 2-4
-        typo = _TYPO_CONCAT_RE.search(cleaned)
-        if typo:
-            d1, d2 = int(typo.group(1)), int(typo.group(2))
-            if d1 < d2 and d2 <= 9:
-                return float(d1), float(d2)
+            line_candidates: list[tuple[int, int, int, float, float | None]] = []
 
-        # Pick the earliest valid experience expression on the line so a
-        # headline requirement like "Experience: 4+ Years ... 3-5 years..."
-        # is not overridden by a later secondary bullet.
-        candidates: list[tuple[int, int, float, float | None]] = []
+            for rgx in (_EXP_SPAN_RE, _EXP_SPAN_RE_ALT):
+                for m in rgx.finditer(cleaned):
+                    lo, hi = float(m.group(1)), float(m.group(2))
+                    if lo <= 30 and hi <= 30 and not (lo == hi and lo >= 10):
+                        line_candidates.append((0, m.start(), m.end(), lo, hi))
 
-        for rgx in (_EXP_SPAN_RE, _EXP_SPAN_RE_ALT):
-            for m in rgx.finditer(cleaned):
-                lo, hi = float(m.group(1)), float(m.group(2))
-                if lo <= 30 and hi <= 30 and not (lo == hi and lo >= 10):
-                    candidates.append((m.start(), 0, lo, hi))
-                    break
+            for m in _EXP_ABOVE_RE.finditer(cleaned):
+                val = float(m.group(1))
+                if val <= 30:
+                    line_candidates.append((0, m.start(), m.end(), val, None))
 
-        for m in _EXP_ABOVE_RE.finditer(cleaned):
-            val = float(m.group(1))
-            if val <= 30:
-                candidates.append((m.start(), 0, val, None))
-                break
+            for m in _EXP_PLUS_RE.finditer(cleaned):
+                val = float(m.group(1))
+                if val <= 30:
+                    line_candidates.append((1, m.start(), m.end(), val, None))
 
-        for m in _EXP_PLUS_RE.finditer(cleaned):
-            val = float(m.group(1))
-            if val <= 30:
-                candidates.append((m.start(), 1, val, None))
-                break
+            for m in _EXP_SINGLE_RE.finditer(cleaned):
+                val = float(m.group(1))
+                if val <= 30:
+                    line_candidates.append((2, m.start(), m.end(), val, val))
 
-        for m in _EXP_SINGLE_RE.finditer(cleaned):
-            val = float(m.group(1))
-            if val <= 30:
-                candidates.append((m.start(), 2, val, val))
-                break
+            # Keep ALL non-overlapping requirements in the clause (highest priority
+            # spans first so '2-4 Yrs' suppresses the nested '4 Yrs' single match).
+            if line_candidates:
+                accepted_spans: list[tuple[int, int]] = []
+                for _prio, start, end, lo, hi in sorted(line_candidates, key=lambda item: (item[0], item[1])):
+                    if any(start < prev_end and end > prev_start for prev_start, prev_end in accepted_spans):
+                        continue
+                    accepted_spans.append((start, end))
+                    all_matches.append((lo, hi))
 
-        if candidates:
-            candidates.sort(key=lambda item: (item[0], item[1]))
-            return candidates[0][2], candidates[0][3]
-    return None, None
+    if not all_matches:
+        return None, None
+    all_matches.sort(key=lambda item: (item[0], 999.0 if item[1] is None else item[1]), reverse=True)
+    return all_matches[0]
 
 
 def parse_salary_lpa(text: str) -> tuple[float | None, float | None]:

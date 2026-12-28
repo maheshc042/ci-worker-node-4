@@ -1115,31 +1115,43 @@ class ApplyEngine:
         # Verify job identity on reload: prevent cross-listing redirect receipts
         try:
             from urllib.parse import urlparse
-            curr_url = getattr(self.page, "url", "") or ""
-            if curr_url:
-                parsed = urlparse(curr_url)
-                host = parsed.netloc.lower()
-                if not (host == "naukri.com" or host.endswith(".naukri.com")):
-                    log.warning("apply.verify_host_mismatch", job_id=job.job_id, expected="naukri.com", actual=host)
-                    return "unknown"
-                path = parsed.path.rstrip("/")
-                match_curr = re.search(r"-(\d+)$", path)
-                if not match_curr:
-                    log.warning("apply.verify_no_canonical_id_in_path", job_id=job.job_id, path=path)
-                    return "unknown"
-                curr_canonical_id = match_curr.group(1)
+            curr_url = (getattr(self.page, "url", "") or "").strip()
+            if not curr_url:
+                log.warning("apply.verify_empty_url", job_id=job.job_id)
+                return "unknown"
+            parsed = urlparse(curr_url)
+            host = parsed.netloc.lower()
+            if not (host == "naukri.com" or host.endswith(".naukri.com")):
+                log.warning("apply.verify_host_mismatch", job_id=job.job_id, expected="naukri.com", actual=host)
+                return "unknown"
+            path = parsed.path.rstrip("/")
+            match_curr = re.search(r"-(\d+)$", path)
+            if not match_curr:
+                log.warning("apply.verify_no_canonical_id_in_path", job_id=job.job_id, path=path)
+                return "unknown"
+            curr_canonical_id = match_curr.group(1)
 
-                match_job_url = re.search(r"-(\d+)$", urlparse(job.url).path.rstrip("/"))
-                target_match = re.search(r"(\d+)", job.job_id)
-                expected_id = match_job_url.group(1) if match_job_url else (target_match.group(1) if target_match else "")
-                if expected_id and curr_canonical_id != expected_id:
-                    log.warning(
-                        "apply.verify_job_id_mismatch",
-                        job_id=job.job_id,
-                        expected=expected_id,
-                        actual=curr_canonical_id,
-                    )
-                    return "unknown"
+            match_job_url = re.search(r"-(\d+)$", urlparse(job.url).path.rstrip("/"))
+            target_match = re.search(r"(\d+)", job.job_id)
+            url_id = match_job_url.group(1) if match_job_url else ""
+            job_id_num = target_match.group(1) if target_match else ""
+            if url_id and job_id_num and url_id != job_id_num:
+                log.warning(
+                    "apply.verify_job_id_url_conflict",
+                    job_id=job.job_id,
+                    url_id=url_id,
+                    actual=curr_canonical_id,
+                )
+                return "unknown"
+            expected_id = job_id_num or url_id
+            if expected_id and curr_canonical_id != expected_id:
+                log.warning(
+                    "apply.verify_job_id_mismatch",
+                    job_id=job.job_id,
+                    expected=expected_id,
+                    actual=curr_canonical_id,
+                )
+                return "unknown"
         except Exception:
             pass
 
@@ -1158,14 +1170,9 @@ class ApplyEngine:
         except Exception:
             pass
 
-        # 3. Check specific success markers on the reloaded page
-        try:
-            if await first_visible(self.page, S.APPLY_SUCCESS, timeout_ms=2_000) is not None:
-                return "applied"
-        except Exception:
-            pass
-
-        # 4. Check explicit already-applied markers (only reached if no active Apply button)
+        # 3. Check explicit target-specific persisted applied markers ONLY.
+        # Generic banners (e.g. APPLY_SUCCESS 'Application sent' / 'Applied to')
+        # are intermediate signals and must NOT serve as final reload proof.
         try:
             if await first_visible(self.page, S.JD_ALREADY_APPLIED, timeout_ms=2_000) is not None:
                 return "already_applied"

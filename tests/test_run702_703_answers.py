@@ -183,9 +183,11 @@ class TestNaukriExperienceSearch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(jobs, [parsed])
         self.assertEqual(searcher._parse_card.await_count, 1)
 
+        from naukri_agent.browser.resilience import TransientPageError
+
         page.url = "https://www.naukri.com/python-developer-jobs"
-        jobs = await searcher.search_with_experience(["python developer"], 3, set())
-        self.assertEqual(jobs, [])
+        with self.assertRaises(TransientPageError):
+            await searcher.search_with_experience(["python developer"], 3, set())
         self.assertEqual(searcher._parse_card.await_count, 1)
 
 
