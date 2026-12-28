@@ -364,28 +364,11 @@ class ApplyEngine:
             # not imputed. The detail-stage filter re-gates on these.
             jd_min, jd_max = extract_jd_experience(description)
             if jd_min is not None or jd_max is not None:
-                # Outlier guard: If card had a low explicit max (e.g. <= 4.0y), but JD min extracted
-                # is an extreme outlier (e.g. >= 10.0y or > 2.5 * card max), it is almost certainly a tech version
-                # or typo in the JD text. Keep card numbers instead of falsely skipping a matching role.
-                card_max = float(job.max_experience) if job.max_experience is not None else None
-                is_outlier = (
-                    card_max is not None
-                    and card_max > 0
-                    and jd_min is not None
-                    and (jd_min >= 10.0 or jd_min > 2.5 * card_max)
-                    and card_max <= 4.0
-                )
-                if not is_outlier:
-                    job.min_experience, job.max_experience = jd_min, jd_max
-                    job.experience_imputed = False
-                    log.info("job.jd_experience", job_id=job.job_id,
-                             min_exp=jd_min, max_exp=jd_max,
-                             title=job.title[:60])
-                else:
-                    log.warning("job.jd_experience_outlier_ignored",
-                                job_id=job.job_id,
-                                jd_min=jd_min, jd_max=jd_max,
-                                card_min=job.min_experience, card_max=job.max_experience)
+                job.min_experience, job.max_experience = jd_min, jd_max
+                job.experience_imputed = False
+                log.info("job.jd_experience", job_id=job.job_id,
+                         min_exp=jd_min, max_exp=jd_max,
+                         title=job.title[:60])
             form_links = re.findall(
                 r"(https?://(?:forms\.gle|docs\.google\.com/forms|forms\.office\.com|typeform\.com)[^\s\"'>]+)",
                 description,
@@ -886,12 +869,29 @@ class ApplyEngine:
             return ApplyOutcome(status=ApplicationStatus.FAILED, detail=f"Toast error: {toast[:100]}", screenshot_path=shot, attempts=attempts)
 
         if await first_visible(self.page, S.JD_ALREADY_APPLIED, timeout_ms=1_000) is not None:
-            return ApplyOutcome(
-                status=ApplicationStatus.ALREADY_APPLIED,
-                reason=SkipReason.ALREADY_APPLIED,
-                detail="Already applied marker observed after submission check",
-                attempts=attempts,
-            )
+            if not started_unapplied:
+                return ApplyOutcome(
+                    status=ApplicationStatus.ALREADY_APPLIED,
+                    reason=SkipReason.ALREADY_APPLIED,
+                    detail="Already applied marker observed after submission check",
+                    attempts=attempts,
+                )
+            verdict = await self._verify_post_submit(job)
+            if verdict == "applied" or (verdict == "already_applied" and started_unapplied):
+                return ApplyOutcome(
+                    status=ApplicationStatus.APPLIED,
+                    detail="Naukri submission confirmation observed on verify pass",
+                    attempts=attempts,
+                    confirmation_type="verify_pass",
+                    confirmation_evidence="Success marker observed after job page reload",
+                )
+            if verdict == "already_applied":
+                return ApplyOutcome(
+                    status=ApplicationStatus.ALREADY_APPLIED,
+                    reason=SkipReason.ALREADY_APPLIED,
+                    detail="Already applied marker observed on verify pass",
+                    attempts=attempts,
+                )
 
         # Dialog-never-opened short-circuit (run 605: 8 jobs x ~80s SLA each
         # before the 5-streak breaker stopped the platform). If BOTH clicks
@@ -1150,7 +1150,7 @@ class ApplyEngine:
             if apply_btn is not None and hasattr(apply_btn, "is_visible") and await apply_btn.is_visible():
                 btn_text = ((await apply_btn.inner_text()) or "").strip().lower()
                 is_disabled = await apply_btn.is_disabled() if hasattr(apply_btn, "is_disabled") else False
-                if "applied" in btn_text:
+                if btn_text == "applied":
                     return "applied" if not is_disabled else "already_applied"
                 if "apply" in btn_text:
                     log.info("apply.verify_active_apply_button_found", job_id=job.job_id, btn_text=btn_text)

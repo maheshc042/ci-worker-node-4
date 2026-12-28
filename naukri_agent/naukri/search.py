@@ -378,15 +378,20 @@ class JobSearcher:
         if not 1 <= years <= 30:
             return []
         collected: dict[str, Job] = {}
+        attempted = 0
+        succeeded = 0
+        errors: list[Exception] = []
         for term in terms:
             slug = "-".join(re.findall(r"[a-z0-9]+", term.lower()))
             if not slug:
                 continue
+            attempted += 1
             url = f"{S.BASE_URL}/{slug}-jobs?experience={years}"
             try:
                 response = await self.page.goto(url, wait_until="domcontentloaded", timeout=18_000)
                 if response is None or not response.ok:
                     log.warning("search.experience_page_unavailable", term=term)
+                    errors.append(TransientPageError(f"Search page unavailable for '{term}'"))
                     continue
                 slider = self.page.locator(S.SEARCH_EXPERIENCE_SLIDER)
                 await self.page.locator(
@@ -400,6 +405,7 @@ class JobSearcher:
                     or await slider.count() != 1
                 ):
                     log.warning("search.experience_filter_unverified", term=term, years=years)
+                    errors.append(TransientPageError(f"Experience filter unverified for '{term}'"))
                     continue
                 cards = self.page.locator(S.SEARCH_RESULT_CARD)
                 await cards.first.wait_for(state="visible", timeout=8_000)
@@ -418,12 +424,17 @@ class JobSearcher:
                         urlsplit(job.url).path.rstrip("/").endswith(f"-{native_id}")
                     ):
                         collected[job.job_id] = job
+                succeeded += 1
                 log.info("search.experience_filter_verified", term=term, years=years,
                          cards=count, collected=len(collected) - before)
-            except PlaywrightTimeoutError:
+            except PlaywrightTimeoutError as exc:
                 log.warning("search.experience_filter_timeout", term=term, years=years)
+                errors.append(exc)
             except PlaywrightError as exc:
                 log.warning("search.experience_page_unavailable", term=term, error_type=type(exc).__name__)
+                errors.append(exc)
+        if attempted > 0 and succeeded == 0 and errors:
+            raise errors[0]
         return list(collected.values())
 
     async def _open_recommended(self) -> bool:

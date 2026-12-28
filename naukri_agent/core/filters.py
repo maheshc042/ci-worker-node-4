@@ -398,10 +398,13 @@ class FilterEngine:
                 False, SkipReason.EXTERNAL_APPLY, "apply-on-company-site only (require_easy_apply=True)"
             )
 
-        # 1. Configured title blocklist (Strict: Zero exceptions for blocked stacks)
+        # 1. Configured title blocklist (check EVERY matching term so a surgical
+        # override for one term can never bypass another blocked specialization).
         if rules.title_must_exclude_any:
-            hit = _contains_any(title, rules.title_must_exclude_any)
-            if hit:
+            for term in rules.title_must_exclude_any:
+                hit = _contains_any(title, [term])
+                if not hit:
+                    continue
                 # Surgical check: when an apparent block term is actually part of an
                 # explicit target stack or modern compound role:
                 # 1) 'data scientist' in a title that explicitly specifies GenAI / Agentic AI
@@ -437,6 +440,25 @@ class FilterEngine:
                 elif hit in ("react native", "react-native") and _contains_any(title, ["python", "django", "fastapi", "backend", "back end"]) and not _contains_any(title, ["mobile"]):
                     is_override = True
                 elif hit in ("manual testing", "manual test") and _contains_any(title, ["automation", "automated", "qa engineer", "sdet", "software test", "test engineer", "test analyst", "qa analyst"]):
+                    is_override = True
+                elif hit in (
+                    "ai engineer",
+                    "ai developer",
+                    "genai engineer",
+                    "genai developer",
+                    "gen ai developer",
+                    "generative ai engineer",
+                    "generative ai specialist",
+                    "genai specialist",
+                    "llm engineer",
+                    "llm developer",
+                    "ai/ml",
+                    "ai ml",
+                    "ai solutions",
+                    "ai solutions engineer",
+                    "full stack ai",
+                    "full-stack ai",
+                ) and _contains_any(title, ["full stack", "fullstack", "full-stack", "mern", "mean"]):
                     is_override = True
 
                 if not is_override:

@@ -1376,7 +1376,7 @@ class LinkedInPlatform(BaseJobPlatform):
         if "easy apply" in label:
             log.info("linkedin.apply.external_capture_stage", stage="easy_apply_button")
             return None
-        if "applied" in label:
+        if label == "applied" or "already applied" in label:
             log.info("linkedin.apply.external_capture_stage", stage="already_applied_button")
             return None
         try:

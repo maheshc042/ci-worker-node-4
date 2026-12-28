@@ -553,6 +553,7 @@ class WellfoundPlatform(BaseJobPlatform):
                     await human_pause(2000, 4000)
                 except Exception as exc:
                     log.warning("wellfound.fetch.goto_warning", error=str(exc))
+                    raise
         else:
             await human_pause(1000, 2000)
 

@@ -437,12 +437,11 @@ class TestFilterEngine(unittest.TestCase):
         self.assertFalse(d_fs.passed, "Techvalens must be rejected by FS to prevent sending wrong resume")
         self.assertEqual(d_fs.reason, SkipReason.FILTER_TITLE)
 
-        # 13. Leading Client Python Full-Stack AI Engineer passes on AI and rejected on FS
+        # 13. Leading Client Python Full-Stack AI Engineer is a hybrid role — passes on both AI and FS
         d_ai = ai_engine.evaluate_card(make_job("Python Full-Stack AI Engineer"))
         self.assertTrue(d_ai.passed, f"Python Full-Stack AI failed on AI: {d_ai.reason}")
         d_fs = fs_engine.evaluate_card(make_job("Python Full-Stack AI Engineer"))
-        self.assertFalse(d_fs.passed, "Python Full-Stack AI must be rejected by FS")
-        self.assertEqual(d_fs.reason, SkipReason.FILTER_TITLE)
+        self.assertTrue(d_fs.passed, f"Python Full-Stack AI hybrid should pass on FS: {d_fs.reason} {d_fs.detail}")
 
         # 14. Softmaji AI Solutions Engineer passes on AI profile and rejected on FS
         d_ai = ai_engine.evaluate_card(make_job("AI Solutions Engineer"))
@@ -2414,14 +2413,32 @@ class TestResumeGate(unittest.IsolatedAsyncioTestCase):
         with patch("naukri_agent.naukri.resume.ResumeManager", return_value=mgr):
             await self._orc("primary")._verify_active_resume(MagicMock())
 
-    async def test_unreadable_or_unknown_never_blocks(self):
+    async def test_unreadable_or_unknown_warns_and_continues(self):
+        from types import SimpleNamespace
         from unittest.mock import AsyncMock, MagicMock, patch
 
         for current in ("", "Some Other CV.pdf"):
+            orc = self._orc("primary")
+            orc.stats = SimpleNamespace(errors=[])
             mgr = MagicMock()
             mgr.current_resume_name = AsyncMock(return_value=current)
             with patch("naukri_agent.naukri.resume.ResumeManager", return_value=mgr):
-                await self._orc("primary")._verify_active_resume(MagicMock())
+                await orc._verify_active_resume(MagicMock())
+            self.assertTrue(
+                any("resume check warning" in e for e in orc.stats.errors),
+                f"Expected warning in stats.errors for {current!r}, got {orc.stats.errors}",
+            )
+
+        orc_err = self._orc("primary")
+        orc_err.stats = SimpleNamespace(errors=[])
+        mgr_err = MagicMock()
+        mgr_err.current_resume_name = AsyncMock(side_effect=RuntimeError("dom detached"))
+        with patch("naukri_agent.naukri.resume.ResumeManager", return_value=mgr_err):
+            await orc_err._verify_active_resume(MagicMock())
+        self.assertTrue(
+            any("resume check warning" in e for e in orc_err.stats.errors),
+            f"Expected warning in stats.errors on exception, got {orc_err.stats.errors}",
+        )
 
 
 class TestLinkedInSuitabilityTokens(unittest.TestCase):

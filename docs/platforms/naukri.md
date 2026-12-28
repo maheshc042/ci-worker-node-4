@@ -7,7 +7,7 @@ Workflow and implementation reference for the Naukri apply adapter. This guide d
 ## 1. Authentication & Session Management
 - **Flow**: Managed via [`naukri_agent/naukri/auth.py`](../../naukri_agent/naukri/auth.py).
 - **Session Persistence**: The browser manager persists account-specific session state through the repository. Check the configured storage and encryption settings before describing their guarantees.
-- **Account Separation**: Dual-account support (`primary` and `secondary`). Active resumes and daily application caps are tracked independently.
+- **Account Separation**: Dual-account support (`primary` -> `AI / Python Engineer` -> `resumes/Mahesh_Chitakoti_AI_Engineer.pdf`; `secondary` -> `Full Stack / Web Developer` -> `resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf`). Active résumé verification aborts (`FatalAgentError`) on a confident wrong-account mismatch, and records a visible warning in the run summary while continuing on unreadable, empty, or unrecognized reads.
 - **Challenge Gate**: If Naukri demands OTP or Cloudflare/perimeter challenges, authentication stops and the orchestrator handles the failure. This does not automatically create a question-review item. **Never** attempt to bypass or solve challenges automatically.
 
 ---
@@ -30,7 +30,7 @@ Every discovered listing is evaluated across two distinct filter gates before an
 
 ### Gate A: Card-Level Filter ([`FilterEngine.evaluate_card`](../../naukri_agent/core/filters.py))
 1. **Title Inclusion**: Match the profile's role keywords, including `AIML` as `AI/ML`. Naukri's bare `Tester` and `Testing Engineer` titles can reach detail review for QA-enabled profiles. The full description must identify software QA before they can reach Apply or Sidekick. Other generic titles can still require matching card skills.
-2. **Title Exclusion & Disjoint Specialization**: Rejects titles matching `title_must_not_include_any` or disjoint specializations (e.g., Salesforce, SAP, Mainframe, Embedded, Mobile/iOS/Android, DevOps when looking for Dev, etc.).
+2. **Title Exclusion & Disjoint Specialization**: Rejects titles matching `title_must_exclude_any` or disjoint specializations (e.g., Salesforce, SAP, Mainframe, Embedded, Mobile/iOS/Android, DevOps when looking for Dev, etc.). Genuine hybrid Full Stack + AI titles (e.g., `Full Stack AI Engineer`, `Full Stack GenAI Developer`) are permitted via surgical override in `FilterEngine.evaluate_card`, while pure AI titles stay excluded from the Full Stack profile.
 3. **Experience Bounds**:
    - `job.min_experience > exp.max_years` (rejects requisitions requiring more experience than candidate ceiling).
    - `job.max_experience < exp.min_years` (rejects fresher/internship positions below candidate floor).
@@ -60,6 +60,7 @@ Every discovered listing is evaluated across two distinct filter gates before an
    - **1-Click Apply**: Direct submission without screening questions.
    - **Late-Drawer Recovery**: If the chatbot drawer hydrates after a delay, it is intercepted before any page reload.
    - **Screening Chatbot (`ChatbotHandler`)**:
+     - Bounded by a **15-question safety limit** (`max_questions=15` in `NaukriPlatform`) to prevent infinite loops on stuck widgets.
      - Job-specific decisions in `job_screening_answers` match only the exact listing ID, question, and displayed choice. Keep work-permit, shift, and contract decisions scoped to the listing.
      - Resolves questions through [`AnswerEngine`](../../naukri_agent/core/answers.py) (strict option matching, tenure comparisons, salary confirmations, location checks).
      - If candidate lacks eligibility (e.g., hard tenure shortfall) -> returns `SKIPPED` (`unfit`).
@@ -67,15 +68,16 @@ Every discovered listing is evaluated across two distinct filter gates before an
 
 ---
 
-## 5. Compulsory Post-Submit Server Reload Verification
+## 5. Compulsory Persisted Target-Job Verification
 > [!IMPORTANT]
 > **Zero False-Positive Rule**: The agent NEVER assumes an application succeeded based on button clicks, modal dismissals, or client-side meta tags.
 
 1. **Mandatory Reload**:
    - Calls `_verify_post_submit(job)` (`page.goto(job.url)`).
+   - A browser reload alone does not establish server-side proof; verification requires observing the exact persisted applied control on the reloaded target-job URL (canonical `job_id` and `naukri.com` host verified).
 2. **Reload Evaluation**:
-   - **Primary Button State**: If the primary button still reads `"Apply"` (active, unapplied), verification returns `"unknown"`.
-   - **Applied Marker**: Require exact applied state on the reloaded listing, including the observed `span#already-applied` with exact `Applied` text. A confirmation title or URL alone is insufficient.
+   - **Primary Button State**: Matches exact normalized text only (`btn_text == "applied"`). Substring matches such as `"Not Applied"` are rejected. If the primary button still reads `"Apply"` (active, unapplied), verification returns `"unknown"`.
+   - **Applied Marker**: Require exact applied state on the reloaded listing, including the observed `span#already-applied:text-is('Applied')` or `button#apply-button:text-is('Applied')`. Broad unscoped classes and confirmation titles/URLs alone are insufficient.
 3. **Outcome Resolution**:
    - If `verdict == "applied"` OR (`verdict == "already_applied"` and `started_unapplied == True`):
      - Marks `status = APPLIED`, `confirmation_type = "verify_pass"`.

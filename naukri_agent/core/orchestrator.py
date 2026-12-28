@@ -1151,13 +1151,13 @@ class Orchestrator:
         return best
 
     async def _verify_active_resume(self, page) -> None:
-        """Fail closed when the WRONG account's CV sits on the Naukri profile.
+        """Fail closed only when the WRONG account's CV sits on the Naukri profile.
 
         Naukri attaches whatever resume is on the profile to every
-        application — a swapped CV poisons the whole run, so a confident
-        mismatch aborts it loudly. Unreadable or unrecognized names only
-        warn: never block a run on a flaky read. Never raises except
-        FatalAgentError on a confident mismatch.
+        application — a confident wrong-account mismatch aborts loudly with
+        FatalAgentError. Unreadable, empty, or unrecognized reads warn loudly
+        in the run summary and continue so flaky DOM reads or new filenames
+        never block a day of applications.
         """
         from pathlib import Path
 
@@ -1170,19 +1170,37 @@ class Orchestrator:
         wanted = expected.get((self.account_key or "").strip().lower(), "")
         if not wanted:
             return
+        def _warn_resume(event: str, msg: str, **fields) -> None:
+            log.warning(event, **fields)
+            stats = getattr(self, "stats", None)
+            if stats is not None and hasattr(stats, "errors"):
+                stats.errors.append(msg)
+
         try:
             current = await ResumeManager(page, Path(".")).current_resume_name()
         except Exception as exc:
-            log.warning("resume.gate_check_failed", error=str(exc)[:150])
+            _warn_resume(
+                "resume.gate_check_failed",
+                f"resume check warning ({self.account_key}): could not read active CV ({str(exc)[:120]})",
+                error=str(exc)[:150],
+            )
             return
         current = (current or "").strip()
         if not current:
-            log.warning("resume.gate_unreadable", account=self.account_key)
+            _warn_resume(
+                "resume.gate_unreadable",
+                f"resume check warning ({self.account_key}): active CV name unreadable/empty",
+                account=self.account_key,
+            )
             return
         matched = self._match_resume_account(current, expected)
         if matched is None:
-            log.warning("resume.gate_unrecognized", account=self.account_key,
-                        current=current[:80])
+            _warn_resume(
+                "resume.gate_unrecognized",
+                f"resume check warning ({self.account_key}): unrecognized active CV '{current[:60]}'",
+                account=self.account_key,
+                current=current[:80],
+            )
             return
         if matched != (self.account_key or "").strip().lower():
             raise FatalAgentError(

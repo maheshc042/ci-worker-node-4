@@ -902,6 +902,8 @@ class InstahyrePlatform(BaseJobPlatform):
 
         except Exception as exc:
             log.warning("instahyre.fetch.error", url=feed_url, error=str(exc))
+            if not jobs:
+                raise
 
         log.info(
             "instahyre.fetch.done",

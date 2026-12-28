@@ -72,19 +72,30 @@ class NaukriPlatform(BaseJobPlatform):
 
     async def fetch_jobs(self, profile: JobProfile, exclude_job_ids: set[str]) -> list[Job]:
         jobs: list[Job] = []
+        errors: list[Exception] = []
+        attempted = 0
+        succeeded = 0
         if profile.use_recommended and self.config.recommended.enabled:
+            attempted += 1
             try:
                 jobs = await self.searcher.search_recommended(self.config.recommended, exclude_job_ids=exclude_job_ids)
+                succeeded += 1
             except Exception as exc:
+                errors.append(exc)
                 log.warning("naukri.fetch.recommended_failed", error=str(exc)[:150])
         if profile.naukri_experience_search_terms:
+            attempted += 1
             try:
                 known = exclude_job_ids | {job.job_id for job in jobs}
                 jobs.extend(await self.searcher.search_with_experience(
                     profile.naukri_experience_search_terms, int(profile.experience_years), known,
                 ))
+                succeeded += 1
             except Exception as exc:
+                errors.append(exc)
                 log.warning("naukri.fetch.search_failed", error=str(exc)[:150])
+        if attempted > 0 and succeeded == 0 and errors:
+            raise errors[0]
         return jobs
 
     async def apply_to_job(

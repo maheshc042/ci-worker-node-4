@@ -265,9 +265,6 @@ JD_ALREADY_APPLIED = [
     "button#apply-button:text-is('Applied')",
     "div:text-is('You have already applied')",
     "p:text-is('You have already applied')",
-    ".already-applied-text",
-    "span.already-applied",
-    "span:text-is('Applied')",
 ]
 
 JD_TITLE = ["h1.styles_jd-header-title__rZwM1", "h1[class*='jd-header-title']", "h1"]
