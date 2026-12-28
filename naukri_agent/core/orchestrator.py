@@ -1443,11 +1443,14 @@ class Orchestrator:
         # Step 2: Generate ApplicationPlan via ApplicationPlanner
         t_plan_0 = time.perf_counter()
         candidate = profile.to_candidate_profile(self.config)
+        # LinkedIn cards omit JD text and skill tags, so skip the pre-JD score
+        # cutoff there and let detail-page JD/YOE/suitability gates decide.
+        min_score = 0.0 if platform.platform_name == "linkedin" else profile.min_rank_score
         planner = ApplicationPlanner(
             candidate=candidate,
             rules=profile.filters_for("recommended"),
             daily_limit=platform_limit,
-            minimum_score=profile.min_rank_score,
+            minimum_score=min_score,
         )
         plan = planner.create_plan(collected_jobs)
         t_plan_1 = time.perf_counter()

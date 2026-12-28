@@ -32,12 +32,15 @@ Search queries are generated per profile track using boolean clauses with hard t
   ```text
   ("Full Stack Developer" OR "Software Engineer" OR "Node.js Developer" OR "Backend Developer" OR "SDET" OR "Cloud Engineer" OR "Quality Analyst") AND ("React" OR "Node" OR "TypeScript" OR "MERN" OR "AWS" OR "QA")
   ```
+- **Broader 1-Day Second Passes**:
+  - AI & Python Broad: `"Python" OR "FastAPI" OR "GenAI" OR "LLM" OR "RAG"`
+  - Full Stack Broad: `"Full Stack" OR "React" OR "Node.js" OR "TypeScript" OR "FastAPI"`
 
 ### 2. URL Parameters & Pagination
 Constructs the search URL via `_get_search_url`:
 - `f_AL=true`: Easy Apply filter only.
-- `f_TPR=r{tpr_seconds}`: Recency filter (model default 3 days = 259,200s; current configured `linkedin.days` is 1; falls back to 7 days if $<10$ jobs found).
-- `f_E=2%2C3`: Filters strictly for Entry Level (`2`) and Associate (`3`).
+- `f_TPR=r{tpr_seconds}`: Recency filter (model default 3 days = 259,200s; current configured `linkedin.days` is 1, strictly enforced with no 7-day fallback).
+- `f_E=2%2C3%2C4`: Filters for Entry Level (`2`), Associate (`3`), and Mid-Senior (`4`); detail-page YOE gating enforces the experience ceiling.
 - `sortBy=DD`: Orders listings chronologically by date posted.
 - **Pagination**: Iterates through up to 6 pages per pass using in-page buttons (`button[aria-label='Page {N}']`) or URL offsets (`&start=0, 25, 50, ...`).
 

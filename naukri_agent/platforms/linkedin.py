@@ -97,6 +97,10 @@ FULLSTACK_TARGET_QUERY = (
     '"Backend Developer" OR "SDET" OR "Cloud Engineer" OR "Quality Analyst") AND '
     '("React" OR "Node" OR "TypeScript" OR "MERN" OR "AWS" OR "QA")'
 )
+# Broader second pass (still 1-day window) to catch startups whose titles
+# don't match the strict AND clauses above (e.g. "Founding Engineer", "SDE 1").
+AI_BROAD_QUERY = '"Python" OR "FastAPI" OR "GenAI" OR "LLM" OR "RAG"'
+FULLSTACK_BROAD_QUERY = '"Full Stack" OR "React" OR "Node.js" OR "TypeScript" OR "FastAPI"'
 
 FULL_TARGET_QUERY = (
     '("AI Engineer" OR "GenAI Engineer" OR "Python Developer" OR "Full Stack Developer" OR '
@@ -435,11 +439,12 @@ class LinkedInPlatform(BaseJobPlatform):
         encoded_keywords = urllib.parse.quote(query)
         encoded_loc = urllib.parse.quote(self.location)
 
-        # f_E=2,3 filters for Entry level (2) and Associate (3)
+        # f_E=2,3,4 includes Entry level (2), Associate (3), and Mid-Senior (4);
+        # detail-page YOE gating still rejects requisitions above the configured cap.
         return (
             f"https://www.linkedin.com/jobs/search/?"
             f"keywords={encoded_keywords}&location={encoded_loc}"
-            f"&f_AL=true&f_TPR=r{tpr_seconds}&f_E=2%2C3&sortBy=DD"
+            f"&f_AL=true&f_TPR=r{tpr_seconds}&f_E=2%2C3%2C4&sortBy=DD"
         )
 
     def evaluate_job_suitability(self, job: Job) -> tuple[bool, str, int]:
@@ -897,7 +902,7 @@ class LinkedInPlatform(BaseJobPlatform):
             ) is None
         ]
 
-    _CURRENT_CARD = "[role='button'][componentkey^='job-card-component-ref-']"
+    _CURRENT_CARD = "[componentkey^='job-card-component-ref-']"
     _SEARCH_CARDS = (
         ".jobs-search-results-list li, .scaffold-layout__list-container li, li.jobs-search-results__list-item, "
         "div.job-card-container, div[data-job-id], div.base-card, div.base-search-card, "
@@ -1139,9 +1144,15 @@ class LinkedInPlatform(BaseJobPlatform):
         current_days = self.days
         prof_name = (profile.name or "").lower()
         if any(k in prof_name for k in ["ai", "python", "machine learning", "ml"]):
-            passes = [("AI & Python Track", AI_TARGET_QUERY)]
+            passes = [
+                ("AI & Python Track", AI_TARGET_QUERY),
+                ("AI & Python Broad", AI_BROAD_QUERY),
+            ]
         elif any(k in prof_name for k in ["full stack", "web", "frontend", "react"]):
-            passes = [("Full Stack & QA Track", FULLSTACK_TARGET_QUERY)]
+            passes = [
+                ("Full Stack & QA Track", FULLSTACK_TARGET_QUERY),
+                ("Full Stack Broad", FULLSTACK_BROAD_QUERY),
+            ]
         else:
             passes = [("Default Track", FULL_TARGET_QUERY)]
 
@@ -1284,36 +1295,7 @@ class LinkedInPlatform(BaseJobPlatform):
                 total_collected=len(jobs),
             )
 
-        # Fallback to past week (7 days) if total jobs across all passes is under 10
-        if len(jobs) < 10 and current_days < 7:
-            log.info(
-                "linkedin.fetch.fallback_past_week",
-                page1_count=len(jobs),
-                current_days=current_days,
-                fallback_days=7,
-            )
-            current_days = 7
-            profile_query = passes[0][1] if passes else FULL_TARGET_QUERY
-            base_search_url = self._get_search_url(profile, days=7, custom_query=profile_query)
-            try:
-                await self.page.goto(base_search_url, wait_until="commit", timeout=25000)
-                await human_pause(2000, 3500)
-                if not await linkedin_signed_in(self.page):
-                    log.warning("linkedin.fetch.fallback_signed_out", url=self.page.url)
-                else:
-                    fb_added = await self._scroll_and_extract_cards(scrape_target, exclude_job_ids, seen_ids, jobs)
-                    log.info("linkedin.fetch.fallback_page_done", added=fb_added, total=len(jobs))
-            except Exception:
-                try:
-                    await self.page.goto(base_search_url, timeout=25000)
-                    await human_pause(2000, 3500)
-                    if not await linkedin_signed_in(self.page):
-                        log.warning("linkedin.fetch.fallback_signed_out", url=self.page.url)
-                    else:
-                        fb_added = await self._scroll_and_extract_cards(scrape_target, exclude_job_ids, seen_ids, jobs)
-                        log.info("linkedin.fetch.fallback_page_done", added=fb_added, total=len(jobs))
-                except Exception as exc:
-                    log.warning("linkedin.fetch.fallback_goto_error", error=str(exc))
+        # Keep recency strictly capped at the configured window (no 7-day fallback widening).
 
         # Observability parity with Cutshort/Instahyre: persist the final
         # search DOM so empty/stale feeds are debuggable without re-running.
@@ -1516,7 +1498,7 @@ class LinkedInPlatform(BaseJobPlatform):
                 ".jobs-box__html-content",
                 "article.jobs-description__container",
                 "div.jobs-description-content__text",
-                "div[data-testid='expandable-text-box']",
+                "[data-testid='expandable-text-box']",
                 "div[class*='jobs-description']",
                 "h2:text-is('About the job') >> xpath=../following-sibling::*[1] >> [data-testid=expandable-text-box]",
             ],
@@ -1547,7 +1529,7 @@ class LinkedInPlatform(BaseJobPlatform):
                             ".jobs-box__html-content",
                             "article.jobs-description__container",
                             "div.jobs-description-content__text",
-                            "div[data-testid='expandable-text-box']",
+                            "[data-testid='expandable-text-box']",
                             "div[class*='jobs-description']",
                             "h2:text-is('About the job') >> xpath=../following-sibling::*[1] >> [data-testid=expandable-text-box]",
                         ],
