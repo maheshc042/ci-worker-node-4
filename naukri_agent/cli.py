@@ -722,10 +722,11 @@ def campaign_linkedin_cmd(
         from .linkedin.campaign import run_campaign
         effective_dry_run = dry_run or not settings.side_effects_enabled
         try:
-            sent = await run_campaign(
+            result = await run_campaign(
                 daily_email_limit=limit,
                 headed=headed,
                 dry_run=effective_dry_run,
+                return_result=True,
             )
         except Exception as exc:
             # Short message only: a rich traceback would print Settings
@@ -735,7 +736,22 @@ def campaign_linkedin_cmd(
         finally:
             await close_pool()
         action_word = "previewed" if effective_dry_run else "sent"
-        console.print(f"[green]✓ LinkedIn campaign completed: {sent} emails {action_word}[/green]")
+        if not result.ok:
+            console.print(
+                f"[red]✗ LinkedIn campaign failed ({result.status}): "
+                f"{result.error_detail or 'operational error'}[/red]"
+            )
+            raise typer.Exit(EXIT_RUN_FAILED)
+        if result.status == "PARTIAL_SUCCESS":
+            console.print(
+                f"[yellow]⚠ LinkedIn campaign partial ({result.status}): "
+                f"{result.sent_count} emails {action_word}[/yellow]"
+            )
+        else:
+            console.print(
+                f"[green]✓ LinkedIn campaign completed ({result.status}): "
+                f"{result.sent_count} emails {action_word}[/green]"
+            )
 
     _run(_main())
 

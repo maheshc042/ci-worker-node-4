@@ -34,7 +34,7 @@ GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 # Last-resort default when Settings cannot load. Must equal
 # `Settings.gemini_model`'s default; GEMINI_MODEL env overrides both.
-PINNED_DEFAULT_MODEL = "gemini-3.6-flash"
+PINNED_DEFAULT_MODEL = "gemini-3.1-flash-lite"
 
 
 @dataclass(slots=True)

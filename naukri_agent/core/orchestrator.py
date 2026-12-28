@@ -949,17 +949,28 @@ class Orchestrator:
                         from ..linkedin.campaign import run_campaign
 
                         campaign_dry_run = not self.policy.may_mutate
-                        sent = await run_campaign(dry_run=campaign_dry_run)
+                        result = await run_campaign(dry_run=campaign_dry_run, return_result=True)
+                        sent = result.sent_count
                         log.info(
                             "run.linkedin_campaign_done",
+                            status=result.status,
                             emails_sent=sent,
                             dry_run=campaign_dry_run,
                         )
+                        if not result.ok:
+                            self.stats.errors.append(
+                                f"linkedin campaign {result.status}: {result.error_detail[:120]}"
+                            )
                         if self.repo is not None:
                             await self.repo.log_event(
                                 self.run_id, "run.linkedin_campaign_done",
-                                level="info", profile=None,
-                                payload={"emails_sent": sent, "dry_run": campaign_dry_run},
+                                level="info" if result.ok else "warning",
+                                profile=None,
+                                payload={
+                                    "status": result.status,
+                                    "emails_sent": sent,
+                                    "dry_run": campaign_dry_run,
+                                },
                                 account=self.account_key,
                             )
                     except Exception as exc:

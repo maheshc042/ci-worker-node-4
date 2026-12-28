@@ -117,3 +117,4 @@ No fresh Wellfound submission was performed during this audit. Current receipts 
 - Run 708 rejected all seven listings at planning, so that run did not exercise the form or receipt path. The configured experience recheck has regression coverage; the updated form flow has not sent a fresh live application.
 - This adapter has a pitch workflow, not a general questionnaire solver. Unsupported custom questions need review handling rather than an assumption that the pitch is the only field.
 - The adapter can read an existing receipt without a detail callback. Any new application or external route requires that callback to pass first.
+- If the Wellfound jobs page fails to load after retrying, the run reports a loading failure instead of silently appearing as zero matching jobs.

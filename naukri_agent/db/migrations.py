@@ -516,6 +516,34 @@ MIGRATIONS: list[tuple[str, str]] = [
             ON run_audits(run_id, job_id, platform);
         """,
     ),
+    (
+        "0022_linkedin_smtp_outbox",
+        """
+        -- Durable SMTP outbox for LinkedIn cold-email outreach.
+        -- Prevents duplicate sends across concurrent runs and preserves
+        -- DELIVERY_UNKNOWN rows so uncertain SMTP drops are NEVER auto-resent.
+        CREATE TABLE IF NOT EXISTS linkedin_email_outbox (
+            id              BIGSERIAL PRIMARY KEY,
+            email           TEXT NOT NULL,
+            message_id      TEXT UNIQUE,
+            role_pitched    TEXT NOT NULL DEFAULT '',
+            post_url        TEXT NOT NULL DEFAULT '',
+            status          TEXT NOT NULL
+                CHECK (status IN ('PENDING', 'SENDING', 'SMTP_ACCEPTED', 'DELIVERY_UNKNOWN', 'REJECTED')),
+            ist_date        DATE NOT NULL DEFAULT ((now() AT TIME ZONE 'Asia/Kolkata')::date),
+            error_detail    TEXT NOT NULL DEFAULT '',
+            reserved_at     TIMESTAMPTZ,
+            sent_at         TIMESTAMPTZ,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS linkedin_email_outbox_active_recipient_idx
+            ON linkedin_email_outbox(lower(email))
+            WHERE status IN ('SENDING', 'SMTP_ACCEPTED', 'DELIVERY_UNKNOWN');
+        CREATE INDEX IF NOT EXISTS linkedin_email_outbox_ist_date_status_idx
+            ON linkedin_email_outbox(ist_date, status);
+        """,
+    ),
 ]
 
 

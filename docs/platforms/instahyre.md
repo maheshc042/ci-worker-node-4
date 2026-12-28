@@ -144,3 +144,4 @@ Run 707 reported five unconfirmed submissions. Subsequent read-only company-filt
 The native path does not implement a general screening-questionnaire solver. If a different form or an external action without a destination appears, capture it and preserve the failure or review outcome. A linkless external button currently produces a review status without guaranteed question items. Mandatory skill filtering and domain-tenure parsing remain narrow rules, not complete semantic eligibility checks.
 
 A failed or partial UI filter is not proof that returned jobs satisfy that filter. Keep card and detail checks authoritative.
+- If collecting opportunities fails before any jobs are found, the run reports a failure instead of silently appearing as zero matching jobs.

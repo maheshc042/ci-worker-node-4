@@ -1971,14 +1971,124 @@ class Repository:
         return val is not None
 
     async def count_contacted_today(self) -> int:
-        """Count recruiters emailed since local midnight (for the per-day email cap)."""
+        """Count recruiters emailed today in Asia/Kolkata calendar day (for daily cap)."""
         val = await self.pool.fetchval(
             """
             SELECT count(*) FROM contacted_recruiters
-             WHERE contacted_at >= date_trunc('day', now())
+             WHERE (contacted_at AT TIME ZONE 'Asia/Kolkata')::date
+                   = (now() AT TIME ZONE 'Asia/Kolkata')::date
             """
         )
         return int(val or 0)
+
+    async def reserve_outbox_email(
+        self,
+        email: str,
+        role_pitched: str,
+        post_url: str,
+        message_id: str,
+        *,
+        daily_limit: int = 20,
+        dedupe_days: int = 60,
+    ) -> tuple[int | None, str]:
+        """Atomically reserve recipient + daily IST quota before SMTP submission.
+
+        Uses a transaction-scoped advisory lock so concurrent campaign runs cannot
+        exceed daily_limit or double-send to the same recruiter.
+        Returns (outbox_id, 'reserved') or (None, reason).
+        """
+        clean_email = (email or "").strip().lower()
+        if not clean_email:
+            return None, "empty_email"
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('linkedin_smtp_outbox'))")
+                recent = await conn.fetchval(
+                    """
+                    SELECT 1 FROM contacted_recruiters
+                     WHERE lower(email) = $1
+                       AND contacted_at >= now() - ($2::int || ' days')::interval
+                     LIMIT 1
+                    """,
+                    clean_email,
+                    dedupe_days,
+                )
+                if recent is not None:
+                    return None, "already_contacted"
+                active = await conn.fetchval(
+                    """
+                    SELECT status FROM linkedin_email_outbox
+                     WHERE lower(email) = $1
+                       AND status IN ('SENDING', 'SMTP_ACCEPTED', 'DELIVERY_UNKNOWN')
+                     LIMIT 1
+                    """,
+                    clean_email,
+                )
+                if active is not None:
+                    return None, f"outbox_{str(active).lower()}"
+                used_today = await conn.fetchval(
+                    """
+                    SELECT count(*) FROM linkedin_email_outbox
+                     WHERE ist_date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+                       AND status IN ('SENDING', 'SMTP_ACCEPTED', 'DELIVERY_UNKNOWN')
+                    """
+                )
+                if int(used_today or 0) >= daily_limit:
+                    return None, "daily_quota_exhausted"
+                outbox_id = await conn.fetchval(
+                    """
+                    INSERT INTO linkedin_email_outbox
+                        (email, message_id, role_pitched, post_url, status, reserved_at)
+                    VALUES ($1, $2, $3, $4, 'SENDING', now())
+                    RETURNING id
+                    """,
+                    clean_email,
+                    message_id,
+                    role_pitched,
+                    post_url[:1000],
+                )
+                return int(outbox_id), "reserved"
+
+    async def finalize_outbox_email(
+        self,
+        outbox_id: int,
+        status: str,
+        error_detail: str = "",
+    ) -> None:
+        """Transition a SENDING outbox row to SMTP_ACCEPTED, DELIVERY_UNKNOWN, or REJECTED."""
+        if status not in ("SMTP_ACCEPTED", "DELIVERY_UNKNOWN", "REJECTED"):
+            raise ValueError(f"Invalid outbox final status: {status}")
+        await self.pool.execute(
+            """
+            UPDATE linkedin_email_outbox
+               SET status = $2,
+                   error_detail = $3,
+                   sent_at = CASE WHEN $2 = 'SMTP_ACCEPTED' THEN now() ELSE sent_at END,
+                   updated_at = now()
+             WHERE id = $1
+            """,
+            outbox_id,
+            status,
+            (error_detail or "")[:500],
+        )
+
+    async def mark_stale_outbox_unknown(self, stale_minutes: int = 15) -> int:
+        """Crash recovery: move stuck SENDING rows to DELIVERY_UNKNOWN (never auto-resend)."""
+        res = await self.pool.execute(
+            """
+            UPDATE linkedin_email_outbox
+               SET status = 'DELIVERY_UNKNOWN',
+                   error_detail = 'stale SENDING reservation moved to DELIVERY_UNKNOWN on recovery',
+                   updated_at = now()
+             WHERE status = 'SENDING'
+               AND reserved_at < now() - ($1::int || ' minutes')::interval
+            """,
+            stale_minutes,
+        )
+        try:
+            return int(str(res).split()[-1])
+        except Exception:
+            return 0
 
     async def record_contacted_recruiter(
         self, email: str, role_pitched: str, snippet: str = "", post_url: str = ""

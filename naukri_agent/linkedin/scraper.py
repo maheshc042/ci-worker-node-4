@@ -48,6 +48,10 @@ class CookieExpiredError(Exception):
     """Raised when the LinkedIn li_at authentication cookie has expired."""
 
 
+class LayoutChangedError(Exception):
+    """Raised when LinkedIn post containers vanish mid-scroll (DOM drift / silent block)."""
+
+
 _STEALTH_JS = """
     Object.defineProperty(navigator, 'webdriver', { get: () => false });
     window.chrome = { runtime: {}, loadTimes: function() {} };
@@ -493,7 +497,7 @@ class LinkedInHunter:
             try:
                 # Go directly to search URL
                 if not await self._goto_search(page, search_url):
-                    return results
+                    raise RuntimeError(f"LinkedIn navigation failed for '{search_label}'")
 
                 # Rate wall check BEFORE anything else: a throttled session
                 # renders the interstitial on every navigation, and each
@@ -519,16 +523,24 @@ class LinkedInHunter:
                     await page.locator("#username").count() > 0
                 )
                 if is_auth_page:
-                    if self.headless and not any(x in page.url.lower() for x in ("checkpoint", "challenge", "security-check")):
+                    if not any(x in page.url.lower() for x in ("checkpoint", "challenge", "security-check")):
                         try:
-                            await page.wait_for_url("**/search/results/**", timeout=20_000)
+                            await page.wait_for_url(
+                                "**/search/results/**",
+                                timeout=20_000,
+                                wait_until="domcontentloaded",
+                            )
                             is_auth_page = any(x in page.url.lower() for x in ("login", "authwall", "signup", "checkpoint"))
                         except Exception:
                             pass
                 if is_auth_page:
                     if not self.headless:
                         log.info("linkedin.manual_login", detail="Waiting 60 seconds for you to log in MANUALLY...")
-                        await page.wait_for_url("**/search/results/**", timeout=60_000)
+                        await page.wait_for_url(
+                            "**/search/results/**",
+                            timeout=60_000,
+                            wait_until="domcontentloaded",
+                        )
                         log.info("linkedin.manual_login_success", detail="Login detected! Session saved.")
                     else:
                         raise CookieExpiredError("Cookie rejected. Run in headed mode to log in manually.")
@@ -586,6 +598,11 @@ class LinkedInHunter:
 
                 scroll_stats = await self._human_scroll(
                     page, identity_fn=_current_post_ids, wall_check=_wall_present)
+                if scroll_stats.get("exit") == "wall":
+                    _wall_url = (page.url or "").lower()
+                    if any(x in _wall_url for x in ("login", "authwall", "signup", "checkpoint", "challenge")):
+                        raise CookieExpiredError(f"Auth wall hit during scrolling on '{search_label}'")
+                    raise RateLimitedError(f"Rate limit / wall hit during scrolling on '{search_label}'")
                 # Selector health vs empty feed: zero containers under ANY
                 # known family means LinkedIn changed its DOM (alert-worthy),
                 # while matches-but-empty means a genuinely thin query.
@@ -603,6 +620,11 @@ class LinkedInHunter:
                         family_hits[_fam] = -1
                 if all(v <= 0 for v in family_hits.values()):
                     log.warning("linkedin.layout_drift_suspected", url=search_url[:70])
+                    if scroll_stats.get("new_ids", 0) > 0:
+                        raise LayoutChangedError(
+                            f"LinkedIn post containers disappeared mid-scroll on '{search_label}' "
+                            f"(saw {scroll_stats.get('new_ids')} ids, now 0 containers)"
+                        )
                 log.info("linkedin.scroll_telemetry", search_label=search_label,
                          **scroll_stats,
                          families={k: v for k, v in family_hits.items() if v > 0})
@@ -714,14 +736,15 @@ class LinkedInHunter:
 
                 log.info("linkedin.hunt_completed", total_posts_read=len(containers), qualified_leads=len(results), rejected=rejected, author_hits=author_hits, author_gated=author_gated)
 
-            except CookieExpiredError:
+            except (CookieExpiredError, RateLimitedError, LayoutChangedError):
                 raise
             except Exception as exc:
                 err_msg = str(exc)
                 if "ERR_TOO_MANY_REDIRECTS" in err_msg or "ERR_HTTP_RESPONSE_CODE_FAILURE" in err_msg:
                     log.error("linkedin.blocked", detail="LinkedIn blocked the request. Try increasing delay between searches.")
-                else:
-                    log.error("linkedin.scrape_crashed", error=err_msg[:200])
+                    raise RateLimitedError(f"LinkedIn blocked request: {err_msg[:150]}") from exc
+                log.error("linkedin.scrape_crashed", error=err_msg[:200])
+                raise
             finally:
                 # The driver itself may be dead (OOM/closed browser) — a
                 # throwing close would mask the real error and kill the run.

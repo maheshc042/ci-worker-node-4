@@ -37,6 +37,7 @@ from ..core.models import ScreeningQuestion, SkipReason
 from ..core.run_policy import RunPolicy
 from ..logging_setup import get_logger
 from . import selectors as S
+from .screening import resolve_naukri_question
 
 log = get_logger(__name__)
 
@@ -92,12 +93,14 @@ class ChatbotHandler:
         max_questions: int = 15,
         *,
         job_id: str = "",
+        job_location: str = "",
     ) -> None:
         self.page = page
         self.answers = answers
         self.policy = policy
         self.max_questions = max_questions
         self.job_id = job_id
+        self.job_location = job_location
 
     async def is_open(self, timeout_ms: int = 5_000) -> bool:
         return await first_visible(self.page, S.CHATBOT_DRAWER, timeout_ms) is not None
@@ -968,7 +971,7 @@ class ChatbotHandler:
                 question=question.text[:180],
             )
 
-            resolved = self.answers.resolve(question, job_id=self.job_id) if self.job_id else self.answers.resolve(question)
+            resolved = resolve_naukri_question(self.answers, question, self.job_id, self.job_location)
             if resolved is None:
                 skip_detail = assessment_skip_detail(question.text)
                 if skip_detail is not None:

@@ -61,7 +61,7 @@ The playbooks distinguish these requirements from implementation gaps. A documen
 The system relies on two strictly specialized profiles to maximize candidate match quality and interview conversion. Under no circumstances should an agent cross-contaminate or alter these profile boundaries without explicit user authorization.
 
 ### A. Profile 0: `Full Stack / Web Developer`
-- **Resume Attached**: `resumes/CV_Mahesh_Chitakoti_2026_1_.pdf` ("Full Stack Engineer").
+- **Resume Attached**: `resumes/Mahesh_Chitakoti_FullStack_Engineer.pdf` ("Full Stack Engineer").
 - **Core Tech Stack**: React.js, Next.js, TypeScript, Node.js, Express.js, Python, FastAPI, SQL, PostgreSQL, MongoDB, Redis, REST APIs, WebSockets, Docker, AWS.
 - **Target Job Families**: Full-Stack, Web Developer, Backend Developer, Frontend Developer (React/TS), Database Developer, SQL Engineer, Analytical Engineer, QA Automation / SDET, General SDE.
 - **SQL & Database Invariant**:
@@ -72,7 +72,7 @@ The system relies on two strictly specialized profiles to maximize candidate mat
   - Only true hybrid engineering roles (e.g. `full stack ai engineer`, `full-stack ai developer`, `full stack genai developer`) are permitted in Profile 0.
 
 ### B. Profile 1: `AI / Python Engineer`
-- **Resume Attached**: `resumes/CV_Mahesh_Chitakoti_2026.pdf` ("AI & Backend Engineer").
+- **Resume Attached**: `resumes/Mahesh_Chitakoti_AI_Engineer.pdf` ("AI & Backend Engineer").
 - **Core Tech Stack**: LangGraph multi-agent workflows, Qdrant hybrid vector search, RAG pipelines, LLM inference caching, embeddings, Python, FastAPI, Node.js, PostgreSQL, Redis.
 - **Target Job Families**: AI / GenAI, LLM Applications, RAG Pipelines, Multi-Agent Orchestration, Python Backend, Data Engineering, AI QA / Testing.
 - **Frontend Separation Rule**:

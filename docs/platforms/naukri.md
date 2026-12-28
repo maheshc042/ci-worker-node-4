@@ -62,6 +62,9 @@ Every discovered listing is evaluated across two distinct filter gates before an
    - **Screening Chatbot (`ChatbotHandler`)**:
      - Bounded by a **15-question safety limit** (`max_questions=15` in `NaukriPlatform`) to prevent infinite loops on stuck widgets.
      - Job-specific decisions in `job_screening_answers` match only the exact listing ID, question, and displayed choice. Keep work-permit, shift, and contract decisions scoped to the listing.
+     - For both profiles, [Naukri screening preferences](../../naukri_agent/naukri/screening.py) run after job-specific decisions and before generic matching. Contract and bond willingness is Yes. A duration in such a question is a term of employment. A separate payment or penalty condition needs review.
+     - Current work authorization is India only. For on-site employment outside India, answer No to existing authorization and Yes to needing a permit or employer sponsorship. Use the country in the question first, then the listing location. Review ambiguous locations and foreign remote sponsorship.
+     - Answer No to prior external form completion unless a listing-specific answer overrides it. A request to acknowledge instructions is a separate question.
      - Resolves questions through [`AnswerEngine`](../../naukri_agent/core/answers.py) (strict option matching, tenure comparisons, salary confirmations, location checks).
      - If candidate lacks eligibility (e.g., hard tenure shortfall) -> returns `SKIPPED` (`unfit`).
      - If an unconfigured question is encountered -> captures screenshot and returns `NEEDS_REVIEW`.

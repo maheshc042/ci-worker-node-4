@@ -225,3 +225,20 @@ Run 715 submitted Aditi Consulting Cloud Engineer – L2 Support (`4487717910`) 
 The email campaign discovered a Python Developer post by Aiswarya V. A final live source check verified its published email, 2+ years requirement, Trivandrum location and salary up to 8 LPA. One reviewed email was accepted by Gmail on 6 November IST, with the AI/Python résumé and a Message-ID. This is live SMTP evidence, not verified inbox placement. See the [audit](../../analysis/linkedin_production_review.md).
 
 Remaining limits include title-based tenure estimates during early planning, incomplete arbitrary mandatory-skill/qualification interpretation, some post-menu variants that still fail closed on missing source links, and feed-oriented “considered” metrics that exclude direct review retries. Both live-submitted jobs used the Full Stack track; the AI form and résumé path were exercised, but the AI job remained blocked by genuine unanswered questions. A title pass does not establish every named skill or an overall 10/10 production result.
+
+## 9. Cold Email Campaign Workflow & Current Safeguards (2026-12-28)
+
+- **Clear Run Outcomes**: Every campaign run now reports whether it completed normally, found no matching recruiters, hit the daily limit, had outreach turned off, ran into a login or rate-limit block, saw LinkedIn's page layout break, or failed while sending emails. Failures are surfaced as real failures rather than looking like a quiet empty run.
+- **More Reliable LinkedIn Search**:
+  - When opening search pages, the agent waits for the page content itself rather than slow background assets, reducing false timeouts.
+  - If LinkedIn shows a login wall, blocks requests, loses post cards halfway through scrolling, or fails to load the page, the search stops and reports the issue instead of pretending no posts exist.
+- **Stricter Job & Experience Screening**:
+  - Mandatory and optional requirements are evaluated separately, so a "nice to have" bullet never hides a mandatory requirement later in the post and never rejects an otherwise valid role.
+  - Experience checks now understand common recruiter phrasing (years, months, ranges, abbreviations, and requirements in parentheses) while ignoring locations, immediate-joiner notes, soft skills, and "send CV" instructions.
+  - Job titles are read from ordinary LinkedIn headlines (like "We're hiring a Python Backend Engineer") with filler words and email instructions stripped out, and the matching resume is chosen from the actual role title rather than incidental keywords.
+- **Freshness & Duplicate Protection**:
+  - Only recruiter posts confirmed to be 24 hours old or newer are emailed; posts with an unknown age are skipped for safety.
+  - A recruiter is only marked as contacted once the post passes every check (freshness, role fit, source verification, resume availability, and 60-day history), so a rejected or incomplete post never blocks a better opening from the same recruiter.
+- **Faster Email Drafting**: Switched the default AI writer to a faster, more reliable model after live testing showed the previous default frequently timed out and forced generic template fallbacks.
+- **Safer Email Delivery Tracking**: The database structure and helper safeguards are prepared to reserve each recruiter and daily sending slot (measured on India Standard Time), prevent duplicate sends across overlapping runs, and avoid resending any email whose delivery status is uncertain after a connection drop.
+  - *Next step*: Apply this database update in production and connect the live campaign sender to it.

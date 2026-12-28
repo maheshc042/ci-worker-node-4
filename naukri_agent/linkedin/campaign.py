@@ -22,6 +22,7 @@ import random
 import re
 import socket
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -34,7 +35,7 @@ from ..core.run_policy import RunPolicy
 from ..db.repository import Repository
 from ..logging_setup import get_logger
 from ..notify.notifier import build_notifier
-from .scraper import CookieExpiredError, LinkedInHunter, RateLimitedError
+from .scraper import CookieExpiredError, LayoutChangedError, LinkedInHunter, RateLimitedError
 
 log = get_logger(__name__)
 
@@ -129,22 +130,51 @@ def _in_fallback_ledger(email: str) -> bool:
     return False
 
 
+@dataclass(slots=True)
+class CampaignResult:
+    status: str
+    sent_count: int = 0
+    discovered_count: int = 0
+    attempted_sends: int = 0
+    failed_sends: int = 0
+    error_detail: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.status in {
+            "COMPLETED",
+            "NO_ELIGIBLE_LEADS",
+            "PARTIAL_SUCCESS",
+            "QUOTA_EXHAUSTED",
+            "OUTREACH_DISABLED",
+        }
+
+
 async def run_campaign(
     daily_email_limit: int = 20,
     headed: bool = False,
     dry_run: bool = False,
     max_emails_this_run: int | None = None,
     hunt_budget_minutes: float = 12.0,
-) -> int:
+    return_result: bool = False,
+) -> int | CampaignResult:
     settings = get_settings()
     config = AgentConfig.load()
     policy = RunPolicy(
         dry_run=dry_run,
         side_effects_enabled=settings.side_effects_enabled,
     )
+    def _ret(status: str, count: int = 0, detail: str = "") -> int | CampaignResult:
+        res = CampaignResult(
+            status=status,
+            sent_count=count,
+            error_detail=detail,
+        )
+        return res if return_result else count
+
     if not dry_run and not settings.matched_outreach_enabled:
         log.warning("linkedin.outreach_disabled")
-        return 0
+        return _ret("OUTREACH_DISABLED", 0, "matched outreach is disabled")
 
     li_cookie = (getattr(settings, "linkedin_li_at", "") or os.getenv("LINKEDIN_LI_AT", "")).strip()
     gmail_user = os.getenv("GMAIL_USER", "").strip()
@@ -162,7 +192,7 @@ async def run_campaign(
             detail="Ensure GMAIL_USER and GMAIL_APP_PASSWORD are set in .env.",
         )
         print("\n[!] GMAIL_USER and GMAIL_APP_PASSWORD must be configured in .env for cold email campaign.\n")
-        return 0
+        return _ret("AUTH_REQUIRED", 0, "GMAIL_USER / GMAIL_APP_PASSWORD not configured")
 
     if dry_run and not all([gmail_user, gmail_pass]):
         log.info("linkedin.dry_run_no_secrets", detail="Running in simulation dry-run mode without live Gmail credentials.")
@@ -179,7 +209,7 @@ async def run_campaign(
         if not await _internet_available():
             log.warning("linkedin.gmail_unreachable_offline",
                         detail="No internet — skipping campaign quietly, will retry next run.")
-            return 0
+            return _ret("FAILED", 0, "No internet connectivity")
         # Bad app password: every send would fail — exit before hunting, LOUDLY.
         # (Sept 18-19 went silent here: 0 emails, 0 hunts, 0 alerts.)
         log.error(
@@ -191,7 +221,7 @@ async def run_campaign(
             "Gmail App Password was rejected. No cold emails can send until GMAIL_APP_PASSWORD is refreshed in .env.",
             is_error=True,
         )
-        return 0
+        return _ret("AUTH_REQUIRED", 0, "Gmail authentication failed")
     # In-run memory of attempted addresses: when the DB is unreachable,
     # has_emailed/record_contacted go blind and the same lead would be
     # re-emailed once per search (run 291 sent 4 attempts to one address).
@@ -225,7 +255,7 @@ async def run_campaign(
             f"\n[!] Daily email limit already reached "
             f"({already_sent_today}/{daily_email_limit} sent today). Skipping campaign.\n"
         )
-        return 0
+        return _ret("QUOTA_EXHAUSTED", 0, "Daily email limit reached")
     elif effective_limit == 0 and dry_run:
         effective_limit = daily_email_limit
         log.info(
@@ -244,7 +274,7 @@ async def run_campaign(
     if max_emails_this_run is not None:
         effective_limit = min(effective_limit, max(0, max_emails_this_run))
     if effective_limit == 0:
-        return 0
+        return _ret("QUOTA_EXHAUSTED", 0, "Effective email limit is 0")
 
     if dry_run:
         print(f"\n[🔍 DRY RUN MODE] Hunting recruiter posts (limit: {effective_limit} emails preview). No emails will be sent.\n")
@@ -272,6 +302,11 @@ async def run_campaign(
 
     collected: list[dict] = []
     overlap: dict[str, list[str]] = {}
+    campaign_status = "COMPLETED"
+    hunt_error_status: str | None = None
+    hunt_error_detail = ""
+    attempted_sends = 0
+    failed_sends = 0
     # Hunt time ceiling (minutes): deeper per-keyword reads must not turn
     # the campaign unbounded (run-291 class overrun). The current keyword
     # always finishes; new ones stop starting past the ceiling.
@@ -291,18 +326,29 @@ async def run_campaign(
                     hunter.hunt_for_jobs(url, required_skills=required_skills, search_label=keyword, seen=overlap),
                     timeout=max(1.0, HUNT_BUDGET_MINUTES * 60 - (time.monotonic() - hunt_start)),
                 )
-            except TimeoutError:
+            except TimeoutError as exc:
+                hunt_error_status = "FAILED"
+                hunt_error_detail = f"hunt timeout/budget reached: {str(exc)[:150]}"
                 log.info("linkedin.hunt_budget_reached", collected=len(collected))
+                break
+            except LayoutChangedError as exc:
+                hunt_error_status = "LAYOUT_CHANGED"
+                hunt_error_detail = str(exc)[:200]
+                log.error("linkedin.layout_changed_stopping_hunt", error=str(exc)[:150])
                 break
             except CookieExpiredError as exc:
                 # Dead LinkedIn session stops HUNTING — but already-collected
                 # leads still send below (Gmail needs no LinkedIn session).
                 # Log-only by operator policy (no Telegram spam per run).
+                hunt_error_status = "AUTH_REQUIRED"
+                hunt_error_detail = str(exc)[:200]
                 log.error("linkedin.cookie_expired", error=str(exc))
                 break
             except RateLimitedError as exc:
                 # Throttled session/IP: further searches only deepen the flag.
                 # Stop hunting now; send what was already collected.
+                hunt_error_status = "RATE_LIMITED"
+                hunt_error_detail = str(exc)[:200]
                 log.error("linkedin.rate_limited_stopping_hunt", error=str(exc)[:150])
                 try:
                     await notifier.send(
@@ -318,7 +364,11 @@ async def run_campaign(
                 break
             except Exception as exc:
                 # One dead search (driver crash, ban page, OOM) must never
-                # kill the remaining sources — log and move on.
+                # kill the remaining sources — log and move on, but record
+                # operational failure if nothing ends up collected.
+                if hunt_error_status is None:
+                    hunt_error_status = "FAILED"
+                    hunt_error_detail = str(exc)[:200]
                 log.error("linkedin.search_failed_continuing", source=source,
                           error=str(exc)[:200])
                 await asyncio.sleep(10.0)
@@ -362,9 +412,6 @@ async def run_campaign(
                         else:
                             log.info("linkedin.role_inbox_skipped", email=clean_email)
                             continue
-                    if clean_email in attempted_this_run:
-                        continue
-                    attempted_this_run.add(clean_email)
                     fn = first_name
                     if not fn and clean_email:
                         from ..core.gemini_writer import extract_name_from_email
@@ -401,10 +448,19 @@ async def run_campaign(
                 log.info("linkedin.skipped_anonymous", email=lead.get("email"))
                 continue
             clean_email = lead["email"]
+            if clean_email in attempted_this_run:
+                continue
             role = lead["role"]
             text = lead["text"]
             post_url = lead["post_url"]
             company = lead["company"]
+            post_age_hours = lead.get("post_age_hours")
+            if post_age_hours is None:
+                log.info("linkedin.lead.unknown_post_age", post_url=post_url)
+                continue
+            if float(post_age_hours) > 24.0:
+                log.info("linkedin.lead.stale_post", age_hours=post_age_hours, post_url=post_url)
+                continue
             first_name = resolve_recipient_first_name(lead.get("first_name", ""), clean_email)
             mismatch = campaign_profile_mismatch(text, config, post_url=post_url)
             if mismatch:
@@ -425,6 +481,9 @@ async def run_campaign(
             if (await repo.has_emailed(clean_email, within_days=60)) or _in_fallback_ledger(clean_email):
                 log.info("linkedin.already_emailed", email=clean_email)
                 continue
+            # Reserve recipient only AFTER every eligibility, freshness, source,
+            # resume-existence, and deduplication check has passed.
+            attempted_this_run.add(clean_email)
 
             if dry_run:
                 from ..core.gemini_writer import applicant_snapshot, is_immediate_joiner
@@ -465,6 +524,7 @@ async def run_campaign(
                 await asyncio.sleep(0.1)
             else:
                 policy.require_mutation("linkedin.outreach.send_email")
+                attempted_sends += 1
                 success = await mailer.send_application_async(
                     target_email=clean_email,
                     role_name=opening_title,
@@ -474,6 +534,8 @@ async def run_campaign(
                     recipient_name=first_name,
                     angle="application",
                 )
+                if not success:
+                    failed_sends += 1
                 if success:
                     recorded = False
                     for attempt in range(3):
@@ -524,7 +586,15 @@ async def run_campaign(
             )
         except Exception:
             pass
-        return emails_sent_today
+        res = CampaignResult(
+            status="FAILED",
+            sent_count=emails_sent_today,
+            discovered_count=len(collected),
+            attempted_sends=attempted_sends,
+            failed_sends=failed_sends,
+            error_detail=str(exc)[:200],
+        )
+        return res if return_result else emails_sent_today
     finally:
         if sent_records:
             prefix = "[DRY RUN PREVIEW] " if dry_run else ""
@@ -547,8 +617,36 @@ async def run_campaign(
             else:
                 print(f"\n{summary_text}\n")
 
-    log.info("linkedin.campaign_finished", total_emails=emails_sent_today, dry_run=dry_run)
-    return emails_sent_today
+    if attempted_sends > 0 and emails_sent_today == 0 and failed_sends > 0:
+        campaign_status = "FAILED"
+        if not hunt_error_detail:
+            hunt_error_detail = f"all {failed_sends} SMTP send(s) failed"
+    elif failed_sends > 0 and emails_sent_today > 0:
+        campaign_status = "PARTIAL_SUCCESS"
+    elif hunt_error_status is not None:
+        campaign_status = "PARTIAL_SUCCESS" if sent_records else hunt_error_status
+    elif not collected and not sent_records:
+        campaign_status = "NO_ELIGIBLE_LEADS"
+    elif sent_records:
+        campaign_status = "COMPLETED"
+    else:
+        campaign_status = "NO_ELIGIBLE_LEADS"
+
+    log.info(
+        "linkedin.campaign_finished",
+        status=campaign_status,
+        total_emails=emails_sent_today,
+        dry_run=dry_run,
+    )
+    res = CampaignResult(
+        status=campaign_status,
+        sent_count=emails_sent_today,
+        discovered_count=len(collected),
+        attempted_sends=attempted_sends,
+        failed_sends=failed_sends,
+        error_detail=hunt_error_detail,
+    )
+    return res if return_result else emails_sent_today
 
 
 if __name__ == "__main__":

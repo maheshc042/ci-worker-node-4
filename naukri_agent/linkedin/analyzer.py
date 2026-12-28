@@ -226,11 +226,38 @@ def extract_recruiter_emails(text: str) -> list[str]:
     return sorted(list(valid_emails))
 
 
+def _extract_required_clauses(text: str) -> str:
+    """Return only mandatory/non-optional clauses from post text (shared by both gates)."""
+    required_clauses: list[str] = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        for clause in re.split(r";|\.\s+|,\s+(?=[^,;]*\b(?:preferred|nice\s+to\s+have|good\s+to\s+have|bonus|optional|\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?|yoe|months?))\b)", line, flags=re.I):
+            clause = clause.strip()
+            if not clause:
+                continue
+            is_opt = bool(re.search(
+                r"\b(?:preferred\s+qualifications|preferred|nice\s+to\s+have|good\s+to\s+have|bonus|optional)\b",
+                clause,
+                re.I,
+            ))
+            is_mand = bool(re.search(
+                r"\b(?:mandatory|required|must\s+have|minimum|at\s+least)\b",
+                clause,
+                re.I,
+            ))
+            if is_opt and not is_mand:
+                continue
+            required_clauses.append(clause)
+    return "\n".join(required_clauses)
+
+
 def is_experience_match(text: str) -> bool:
     """Returns True if the post targets freshers or 0-3 years experience, rejecting senior roles."""
     if not text:
         return False
-    required = re.split(r"preferred qualifications|nice to have|good to have", text, flags=re.I)[0]
+    required = _extract_required_clauses(text)
     if EXPERIENCED_REJECT_REGEX.search(required):
         return False
     from ..naukri.parser import extract_jd_experience
@@ -261,7 +288,7 @@ def campaign_profile_mismatch(text: str, config, post_url: str = "") -> str | No
     if re.search(r"\b(?:hiring(?: for)?|role|position|opening)\s*[:\-]?\s*(?:an?\s+)?(?:junior\s+|senior\s+)?java\s+(?:backend\s+)?(?:developer|engineer)\b", text, re.I):
         if float(config.experience.skills.get('java', 0)) == 0:
             return "Java hiring role conflicts with configured background"
-    required = re.split(r"preferred qualifications|nice to have|good to have", text, flags=re.I)[0]
+    required = _extract_required_clauses(text)
     url_slug = re.sub(r"[-_/]+", " ", post_url or "")
     excl_hit = _DEDICATED_EXCLUDED_ROLE_RE.search(f"{required}\n{url_slug}")
     if excl_hit:
@@ -274,22 +301,68 @@ def campaign_profile_mismatch(text: str, config, post_url: str = "") -> str | No
     if re.search(r"\b(?:train(?:ing)? (?:and (?:deploy|evaluate) )?(?:machine learning |deep learning )?models|model training and (?:evaluation|retraining))\b", required, re.I):
         if not any(float(skills.get(skill, 0)) > 0 for skill in ('pytorch', 'tensorflow', 'scikit-learn')):
             return 'model-training requirement is outside configured application-AI experience'
-    for match in re.finditer(
-        r"(\d+(?:\.\d+)?)(?:\s*[-–]\s*\d+(?:\.\d+)?|\s*\+)?\s*years?\s+"
-        r"(?:of\s+)?(?:relevant\s+|hands-on\s+)?experience\s+(?:in|with|using)\s+([^\n.;,]+)", required, re.I,
-    ):
-        named = match[2].strip().lower()
-        known = [(skill, years) for skill, years in skills.items()
-                 if re.search(rf"(?<!\w){re.escape(skill)}(?!\w)", named, re.I)]
-        specific = [(skill, years) for skill, years in known if skill not in {"software", "development", "engineering", "testing", "automation"}]
-        known = specific or known
-        if not known:
-            return f"unverified required skill tenure: {named[:100]}"
-        # "Python and GenAI" requires both facts; Python tenure must not
-        # conceal a shorter GenAI tenure. Explicit alternatives permit either.
-        available = (max if re.search(r"\bor\b", named) else min)(float(years) for _, years in known)
-        if float(match[1]) > available:
-            return f"required tenure exceeds configured facts: {named[:100]}"
+    # Match:
+    # - "3 years/yrs/YOE/months of [professional/relevant/hands-on] experience in/with/using <skill[, skill and skill]>"
+    # - "3+ years/yrs/YOE/months [of] <skill> [experience|exp|required]"
+    # - "<skill> [experience]: 3+ years/yrs/YOE/months" (reverse order — SAME LINE ONLY via [ \t])
+    # - "<skill> (3 years mandatory)" (parenthesized)
+    # Skip ordinary English soft phrases, locations, immediate-joiner & application instructions.
+    _unit_re = r"(years?|yrs?|yoe|months?)"
+    _tenure_patterns = (
+        rf"(\d+(?:\.\d+)?)(?:\s*[-–]\s*\d+(?:\.\d+)?|\s*\+)?[ \t]*{_unit_re}[ \t]+"
+        rf"(?:of[ \t]+)?(?:(?:relevant|hands-on|mandatory|professional|industry|commercial)[ \t]+)*(?:(?:experience|exp)[ \t]+)?(?:in|with|using)[ \t]+([^\n.;]+)",
+        rf"(\d+(?:\.\d+)?)(?:\s*[-–]\s*\d+(?:\.\d+)?|\s*\+)?[ \t]*{_unit_re}[ \t]+"
+        rf"(?:of[ \t]+)?(?:(?:relevant|hands-on|mandatory|professional)[ \t]+)*([a-z][a-z0-9+#./\- ]{{1,40}}?)[ \t]+(?:experience|exp|required|mandatory)\b",
+        rf"\b([a-z][a-z0-9+#./\-]{{1,25}})(?:[ \t]+(?:experience|exp))?[ \t]*[:\-][ \t]*(\d+(?:\.\d+)?)(?:\s*[-–]\s*\d+(?:\.\d+)?|\s*\+)?[ \t]*{_unit_re}\b",
+        rf"\b([a-z][a-z0-9+#./\-]{{1,25}})[ \t]*\([ \t]*(\d+(?:\.\d+)?)(?:\s*[-–]\s*\d+(?:\.\d+)?|\s*\+)?[ \t]*{_unit_re}(?:[ \t]+(?:mandatory|required|min(?:imum)?|exp|experience))?[ \t]*\)",
+    )
+    _generic_tenure_words = {"of", "overall", "total", "relevant", "hands-on", "professional", "industry", "commercial", "work", "experience", "exp", "minimum", "required", "mandatory", "role", "position"}
+    _filler_skill_words = {"software", "development", "engineering", "testing", "automation"}
+    _soft_phrase_re = re.compile(
+        r"^(?:a\s+|an\s+|the\s+)?(?:willingness|ability|passion|eagerness|good\s+attitude|"
+        r"strong\s+communication|communication|team\s+player|self[\s-]starter|problem\s+solving|"
+        r"quick\s+learner|fast\s+learner|great\s+attitude|curiosity|ownership|"
+        r"immediate\s+join(?:er|ers|ing)|early\s+join(?:er|ers)|notice\s+period|"
+        r"send\s+(?:cv|resume|profile)|email\s+(?:cv|resume|profile)|share\s+(?:cv|resume|profile)|"
+        r"apply\s+(?:now|here|at|via)|dm\s+(?:me|for)|drop\s+(?:your|cv|resume)|contact\b|"
+        r"bengaluru|bangalore|hyderabad|pune|mumbai|delhi|ncr|noida|gurgaon|gurugram|"
+        r"chennai|kolkata|india|remote|hybrid|onsite|on[\s-]site|wfo|wfh)\b",
+        re.I,
+    )
+    for idx, pat in enumerate(_tenure_patterns):
+        for match in re.finditer(pat, required, re.I):
+            if idx in (2, 3):
+                named = match[1].strip().lower()
+                raw_amount = float(match[2])
+                unit = match[3].lower()
+            else:
+                raw_amount = float(match[1])
+                unit = match[2].lower()
+                named = match[3].strip().lower()
+            req_years = raw_amount / 12.0 if unit.startswith("month") else raw_amount
+            # Trim trailing requirement verbs ("required", "mandatory", "preferred")
+            named = re.sub(r"\s+(?:required|mandatory|preferred|must|min|minimum)\b.*$", "", named, flags=re.I).strip()
+            if not named or named in _generic_tenure_words:
+                continue
+            # Split conjunctions AND commas ("Python, UnknownTool and FastAPI")
+            # while keeping explicit alternatives ("Python or Go") together.
+            conj_parts = [
+                p.strip()
+                for p in re.split(r"\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+|\s*\+\s*", named)
+                if p.strip()
+            ]
+            for part in conj_parts:
+                if _soft_phrase_re.search(part) or part in _generic_tenure_words:
+                    continue
+                known = [(skill, years) for skill, years in skills.items()
+                         if re.search(rf"(?<!\w){re.escape(skill)}(?!\w)", part, re.I)]
+                specific = [(skill, years) for skill, years in known if skill not in _filler_skill_words]
+                known = specific or known
+                if not known:
+                    return f"unverified required skill tenure: {part[:100]}"
+                available = (max if re.search(r"\bor\b", part) else min)(float(years) for _, years in known)
+                if req_years > available:
+                    return f"required tenure exceeds configured facts: {part[:100]}"
     for skill, years in skills.items():
         if float(years) != 0 or len(skill) < 3:
             continue
@@ -308,12 +381,40 @@ def post_content(text: str, headline: str) -> str:
 
 
 def advertised_role(text: str, fallback: str) -> str:
-    """Use an explicit post title; keep the track label if none is stated."""
+    """Use an explicit post title or sanitized LinkedIn hiring headline; keep fallback if non-role."""
+    def _clean_role(raw: str) -> str:
+        val = raw.strip().strip("*#:!–—- ")
+        # Cut trailing application instructions / emails
+        val = re.split(
+            r"(?:\.|,|;|\||[-–—])\s+(?:send|email|share|apply|dm|drop|contact|interested|submit)\b|\s+[a-z0-9_.+-]+@[a-z0-9-]+\.",
+            val,
+            flags=re.I,
+        )[0]
+        # Strip leading filler phrases ("for a ", "for ", "an ", "a ")
+        val = re.sub(r"^(?:for\s+)?(?:an?|the)\s+", "", val, flags=re.I).strip()
+        val = re.sub(r"^for\s+", "", val, flags=re.I).strip()
+        val = val.strip("*#:!.,–—- ")
+        if not (3 <= len(val) <= 120):
+            return ""
+        if re.fullmatch(r"(?:now|immediately|urgently|asap|multiple\s+(?:positions|roles|openings)|alert|open\s+positions?|various\s+roles)", val, re.I):
+            return ""
+        return val
+
     match = re.search(r"(?im)^\s*#?(?:job\s*title|position|role)\s*[:\-]\s*([^\n|]+)", text)
     if match:
-        value = match[1].strip().strip('*# ')
-        if 3 <= len(value) <= 120:
-            return value
+        cleaned = _clean_role(match.group(1))
+        if cleaned:
+            return cleaned
+    headline_match = re.search(
+        r"(?im)^\s*(?:#hiring\s*[:\-]?\s*|(?:we(?:'re|\s+are)\s+(?:hiring|looking\s+for)|"
+        r"immediate\s+hiring|urgent\s+opening|hiring\s+alert|open\s+position|"
+        r"hiring\s+for|looking\s+for|hiring)\s*[:\-]?\s*)([^\n|!]+)",
+        text,
+    )
+    if headline_match:
+        cleaned = _clean_role(headline_match.group(1))
+        if cleaned:
+            return cleaned
     return fallback
 
 
@@ -633,7 +734,11 @@ def _count_keyword_hits(text_lower: str, keywords: list[str]) -> int:
 
 
 def classify_role(text: str) -> str | None:
-    """Classifies the post into 'AI / Python Engineer' or 'Full Stack Engineer'."""
+    """Classifies the post into 'AI / Python Engineer' or 'Full Stack Engineer'.
+
+    Prioritizes explicit advertised role titles over body keyword counts and
+    ignores optional/preferred/nice-to-have lines when scoring required skills.
+    """
     if not text:
         return None
     text_lower = text.lower()
@@ -642,8 +747,34 @@ def classify_role(text: str) -> str | None:
     if is_disqualified_tech(text):
         return None
 
-    ai_score = _count_keyword_hits(text_lower, AI_KEYWORDS)
-    fs_score = _count_keyword_hits(text_lower, FS_KEYWORDS)
+    # 1. Explicit advertised title signal wins over body keyword density.
+    title_text = advertised_role(text, "").lower()
+    if title_text:
+        if re.search(
+            r"\b(?:ai\s+engineer|ai\s+developer|genai|generative\s+ai|llm|rag|"
+            r"agentic\s+ai|ai\s+application|python\s+backend|python\s+developer|"
+            r"python\s+engineer|forward\s+deployed)\b",
+            title_text,
+        ) and not re.search(r"\b(?:full[\s-]*stack|mern|mean|frontend|front[\s-]*end)\b", title_text):
+            return "AI / Python Engineer"
+        if re.search(
+            r"\b(?:full[\s-]*stack|mern|mean|frontend|front[\s-]*end|react|next\.?js|"
+            r"node\.?js|web\s+developer|qa\s+automation|sdet|sql\s+developer|database\s+developer)\b",
+            title_text,
+        ):
+            return "Full Stack Engineer"
+
+    # 2. Fallback: score required/non-optional lines only.
+    required_lower = "\n".join(
+        line for line in text_lower.splitlines()
+        if line.strip() and not (
+            re.search(r"\b(?:preferred|nice\s+to\s+have|good\s+to\s+have|optional|bonus)\b", line)
+            and not re.search(r"\b(?:mandatory|required|must\s+have)\b", line)
+        )
+    ) or text_lower
+
+    ai_score = _count_keyword_hits(required_lower, AI_KEYWORDS)
+    fs_score = _count_keyword_hits(required_lower, FS_KEYWORDS)
 
     if ai_score >= fs_score and ai_score > 0:
         return "AI / Python Engineer"
