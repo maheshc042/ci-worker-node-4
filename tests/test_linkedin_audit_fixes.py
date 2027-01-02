@@ -108,6 +108,13 @@ class TestLinkedInCampaignAnalyzerPhase12(unittest.TestCase):
             advertised_role("Hiring Python Developer, email resume to hr@company.test", "Fallback"),
             "Python Developer",
         )
+        self.assertEqual(
+            advertised_role(
+                "We are looking for candidates with strong hands-on AI application development experience on GCP",
+                "AI / Python Engineer",
+            ),
+            "AI / Python Engineer",
+        )
 
     def test_role_classification_ordinary_headlines(self):
         cases = [

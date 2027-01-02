@@ -394,9 +394,13 @@ def advertised_role(text: str, fallback: str) -> str:
         val = re.sub(r"^(?:for\s+)?(?:an?|the)\s+", "", val, flags=re.I).strip()
         val = re.sub(r"^for\s+", "", val, flags=re.I).strip()
         val = val.strip("*#:!.,–—- ")
-        if not (3 <= len(val) <= 120):
+        if not (3 <= len(val) <= 70):
             return ""
         if re.fullmatch(r"(?:now|immediately|urgently|asap|multiple\s+(?:positions|roles|openings)|alert|open\s+positions?|various\s+roles)", val, re.I):
+            return ""
+        if re.match(r"^(?:candidates?|someone|people|individuals?|folks|talent|professionals?)\b", val, re.I):
+            return ""
+        if re.search(r"\b(?:with\s+(?:strong|hands[\s-]on|\d+\+?\s*years?)|experience\s+(?:in|on|with))\b", val, re.I):
             return ""
         return val
 

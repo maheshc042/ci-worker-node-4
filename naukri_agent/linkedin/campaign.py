@@ -226,6 +226,7 @@ async def run_campaign(
     # has_emailed/record_contacted go blind and the same lead would be
     # re-emailed once per search (run 291 sent 4 attempts to one address).
     attempted_this_run: set[str] = set()
+    attempted_post_urls_this_run: set[str] = set()
     repo = await Repository.create()
     from ..browser.manager import linkedin_session_key
 
@@ -321,16 +322,24 @@ async def run_campaign(
                 log.info("linkedin.hunt_budget_reached", collected=len(collected))
                 break
             log.info("linkedin.starting_search", source=source, url=url[:60])
+            remaining_s = HUNT_BUDGET_MINUTES * 60 - (time.monotonic() - hunt_start)
+            if remaining_s <= 0:
+                log.info("linkedin.hunt_budget_reached", collected=len(collected))
+                break
+            keyword_timeout_s = min(150.0, max(1.0, remaining_s))
             try:
                 posts = await asyncio.wait_for(
                     hunter.hunt_for_jobs(url, required_skills=required_skills, search_label=keyword, seen=overlap),
-                    timeout=max(1.0, HUNT_BUDGET_MINUTES * 60 - (time.monotonic() - hunt_start)),
+                    timeout=keyword_timeout_s,
                 )
             except TimeoutError as exc:
-                hunt_error_status = "FAILED"
-                hunt_error_detail = f"hunt timeout/budget reached: {str(exc)[:150]}"
-                log.info("linkedin.hunt_budget_reached", collected=len(collected))
-                break
+                if time.monotonic() - hunt_start >= HUNT_BUDGET_MINUTES * 60:
+                    hunt_error_status = "FAILED"
+                    hunt_error_detail = f"hunt timeout/budget reached: {str(exc)[:150]}"
+                    log.info("linkedin.hunt_budget_reached", collected=len(collected))
+                    break
+                log.warning("linkedin.keyword_timeout_skipping", keyword=keyword, timeout_s=int(keyword_timeout_s))
+                continue
             except LayoutChangedError as exc:
                 hunt_error_status = "LAYOUT_CHANGED"
                 hunt_error_detail = str(exc)[:200]
@@ -453,6 +462,9 @@ async def run_campaign(
             role = lead["role"]
             text = lead["text"]
             post_url = lead["post_url"]
+            if post_url and post_url in attempted_post_urls_this_run:
+                log.info("linkedin.lead.duplicate_post_skipped", email=clean_email, post_url=post_url)
+                continue
             company = lead["company"]
             post_age_hours = lead.get("post_age_hours")
             if post_age_hours is None:
@@ -484,6 +496,8 @@ async def run_campaign(
             # Reserve recipient only AFTER every eligibility, freshness, source,
             # resume-existence, and deduplication check has passed.
             attempted_this_run.add(clean_email)
+            if post_url:
+                attempted_post_urls_this_run.add(post_url)
 
             if dry_run:
                 from ..core.gemini_writer import applicant_snapshot, is_immediate_joiner

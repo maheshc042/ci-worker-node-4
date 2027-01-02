@@ -314,5 +314,92 @@ class TestOtherPlatformAuditFixes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(url, "https://jobs.example.com/apply/123")
 
 
+class TestDec31ArtifactFixes(unittest.TestCase):
+    def test_conjunctive_zero_skill_answers_no_while_disjunction_answers_yes(self):
+        from naukri_agent.core.answers import AnswerEngine
+        from naukri_agent.core.models import ScreeningQuestion
+
+        cfg = AgentConfig.load()
+        ai = next(p for p in cfg.profiles if p.account == "primary")
+        eng = AnswerEngine(
+            [],
+            profile_answers={**cfg.answers, **ai.answers},
+            experience=cfg.experience_for(ai),
+        )
+        q_and = ScreeningQuestion(
+            "Do you have practical experience in Python, PyTorch and Scikit-learn?",
+            "radio",
+            ["Yes", "No"],
+        )
+        res_and = eng.resolve(q_and)
+        self.assertIsNotNone(res_and)
+        self.assertEqual(res_and.value, "No")
+
+        q_or = ScreeningQuestion(
+            "Do you have practical experience in Python or PyTorch?",
+            "radio",
+            ["Yes", "No"],
+        )
+        res_or = eng.resolve(q_or)
+        self.assertIsNotNone(res_or)
+        self.assertEqual(res_or.value, "Yes")
+
+    def test_dec31_skill_entries_and_title_exclusions(self):
+        from naukri_agent.core.answers import AnswerEngine
+        from naukri_agent.core.models import ScreeningQuestion
+
+        cfg = AgentConfig.load()
+        fs = next(p for p in cfg.profiles if p.account == "secondary")
+        eng_fs = AnswerEngine(
+            [],
+            profile_answers={**cfg.answers, **fs.answers},
+            experience=cfg.experience_for(fs),
+        )
+        self.assertEqual(
+            eng_fs.resolve(ScreeningQuestion("How many years of experience do you have in Wordpress?", "text")).value,
+            "0",
+        )
+        self.assertEqual(
+            eng_fs.resolve(ScreeningQuestion("How many years of experience do you have in next?", "text")).value,
+            "3",
+        )
+        fe_fs = FilterEngine(fs.filters)
+        for title in (
+            "Developer II - Software Engineering - Outsystems",
+            "Geospatial Application Developer",
+        ):
+            d = fe_fs.evaluate_card(
+                Job("x", title, "C", "https://www.naukri.com/job-listings-1", min_experience=1.0, max_experience=3.0, posted_days_ago=0)
+            )
+            self.assertFalse(d.passed, msg=f"{title} should be rejected")
+
+    def test_jan2_oci_returns_zero_and_blocks_title(self):
+        from naukri_agent.core.answers import AnswerEngine
+        from naukri_agent.core.models import ScreeningQuestion
+
+        cfg = AgentConfig.load()
+        fs = next(p for p in cfg.profiles if p.account == "secondary")
+        eng_fs = AnswerEngine(
+            [],
+            profile_answers={**cfg.answers, **fs.answers},
+            experience=cfg.experience_for(fs),
+        )
+        res = eng_fs.resolve(
+            ScreeningQuestion(
+                "How many years of experience do you have in Oracle Cloud Infrastructure?",
+                "radio",
+                ["No experience", "Less than 3 years"],
+            )
+        )
+        self.assertIsNotNone(res)
+        self.assertEqual(res.value, "No experience")
+
+        fe_fs = FilterEngine(fs.filters)
+        d = fe_fs.evaluate_card(
+            Job("x", "OCI DevOps Engineer", "Antares Tech", "https://www.naukri.com/job-listings-1", min_experience=1.0, max_experience=3.0, posted_days_ago=0)
+        )
+        self.assertFalse(d.passed)
+
+
 if __name__ == "__main__":
     unittest.main()

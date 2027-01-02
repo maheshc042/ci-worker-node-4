@@ -2315,12 +2315,15 @@ class AnswerEngine:
             # building AI agents, RAG pipelines ..."). Judge the question.
             positive, zero = self._skill_tenure_in(text)
 
-        if positive:
+        # Conjunctive skill lists ("Python, PyTorch and Scikit-learn") must NOT
+        # answer "Yes" when a named skill has configured 0 years.
+        is_disjunction = bool(re.search(r"\b(?:and\s*/\s*or|or)\b|/", skill))
+        if positive and not (zero and not is_disjunction):
             fitted = self._fit_to_options("Yes", question, f"skill-claimed:{skill[:40]}", "skill-map")
             if fitted is not None:
                 log.info("answers.skill_claimed", question=question.text[:120], skill=skill[:40])
                 return fitted
-        label = "skill-zero" if zero else "skill-absent"
+        label = "skill-zero-conjunction" if (positive and zero) else ("skill-zero" if zero else "skill-absent")
         if not zero:
             # Unclaimed skill: hybrid adjacency rule decides Yes/No. The
             # verdict runs on the captured phrase itself — not on the

@@ -110,8 +110,16 @@ class LinkedInHunter:
         shared_cookies = [c for c in (self.storage_state or {}).get("cookies", [])
                           if c.get("domain", "").lstrip(".") in {"linkedin.com", "www.linkedin.com"}]
         if inject_cookies and any(c.get("name") == "li_at" for c in shared_cookies):
-            # Share the primary login that Easy Apply already uses, instead
-            # of preferring an unrelated stale campaign profile cookie.
+            # Never overwrite an existing logged-in campaign profile cookie
+            # with a potentially stale DB snapshot (caused repeated manual
+            # login prompts on every single keyword search!).
+            existing = await context.cookies()
+            if any(c.get("name") == "li_at" for c in existing):
+                log.info(
+                    "linkedin.profile_session_found",
+                    detail="Using saved local profile session; skipping stale shared DB cookie injection.",
+                )
+                return context
             await context.add_cookies(shared_cookies)
             log.info("linkedin.shared_primary_session_loaded")
             return context
@@ -542,6 +550,9 @@ class LinkedInHunter:
                             wait_until="domcontentloaded",
                         )
                         log.info("linkedin.manual_login_success", detail="Login detected! Session saved.")
+                        # Clear any stale DB cookie snapshot so subsequent keywords
+                        # in this run reuse the freshly authenticated profile session.
+                        self.storage_state = None
                     else:
                         raise CookieExpiredError("Cookie rejected. Run in headed mode to log in manually.")
 
